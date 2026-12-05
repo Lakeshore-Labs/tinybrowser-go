@@ -8,6 +8,7 @@ import (
 	"log"
 
 	"github.com/Lakeshore-Labs/tinyshot"
+	"github.com/Lakeshore-Labs/tinyshot/browser"
 )
 
 func ExampleRenderHTML() {
@@ -22,4 +23,35 @@ func ExampleRenderHTML() {
 	}
 	fmt.Printf("%d x %d\n", image.Width, image.Height)
 	// Output: 320 x 180
+}
+
+// A tab keeps its JavaScript and DOM state until it is dropped or the session closes.
+func ExampleClient_Open() {
+	ctx := context.Background()
+	session, err := (tinyshot.Client{}).Open(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer session.Close(ctx)
+
+	tab, err := browser.Unwrap(session.NewTab(ctx, "https://preview.test/",
+		`<button onclick="this.textContent='Paid'">Filter</button>`))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := session.Wait(ctx, tab); err != nil {
+		log.Fatal(err)
+	}
+	if _, err := browser.Unwrap(tab.EvalBounded(ctx, `document.querySelector("button").click()`, 1000)); err != nil {
+		log.Fatal(err)
+	}
+	if err := session.Wait(ctx, tab); err != nil {
+		log.Fatal(err)
+	}
+	text, err := browser.Unwrap(tab.Text(ctx))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(text)
+	// Output: Paid
 }

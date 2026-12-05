@@ -8,7 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"sync"
 	"testing"
+
+	"github.com/Lakeshore-Labs/tinyshot/browser"
 )
 
 func TestRenderURLAppliesExternalScript(t *testing.T) {
@@ -63,5 +67,57 @@ func TestClientUsesTransportForNavigationAndAssets(t *testing.T) {
 	}
 	if got := color.RGBAModel.Convert(img.At(20, 20)); got != (color.RGBA{B: 255, A: 255}) {
 		t.Fatalf("pixel after loading the script over TLS = %v", got)
+	}
+}
+
+func TestWaitCompletesOnlyTheRequestedTabsNetworkWork(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<title>"+r.URL.Path+"</title>")
+	}))
+	defer server.Close()
+	address, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	s, err := (Client{}).Open(ctx, address.Hostname())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	open := func(path string) browser.Tab {
+		t.Helper()
+		tab, err := browser.Unwrap(s.NewTab(ctx, server.URL, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := browser.Unwrap(tab.Goto(ctx, server.URL+path)); err != nil {
+			t.Fatal(err)
+		}
+		return tab
+	}
+	a, b := open("/one"), open("/two")
+	for _, test := range []struct {
+		tab   browser.Tab
+		title string
+	}{{b, "/two"}, {a, "/one"}} {
+		if err := s.Wait(ctx, test.tab); err != nil {
+			t.Fatal(err)
+		}
+		title, err := browser.Unwrap(test.tab.Title(ctx))
+		if err != nil || title != test.title {
+			t.Fatalf("tab title = %q, want %q, err %v", title, test.title, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) != 2 || paths[0] != "/two" || paths[1] != "/one" {
+		t.Fatalf("request order = %v", paths)
 	}
 }

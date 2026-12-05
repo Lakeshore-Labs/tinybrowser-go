@@ -12,5 +12,11 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go test ./...
-      - run: go vet ./...
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm --prefix examples/dashboard ci
+      - run: npm --prefix examples/dashboard run build
+      - run: go test -tags dashboard ./...
+      - run: go generate ./browser && git diff --exit-code -- browser/bindings.go
+      - run: go vet -tags dashboard ./...
