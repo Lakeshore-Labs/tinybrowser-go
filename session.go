@@ -1,4 +1,4 @@
-package tinyshot
+package tinybrowser
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 	"github.com/samyfodil/wazy"
 	"github.com/samyfodil/wazy/imports/wasip2"
 )

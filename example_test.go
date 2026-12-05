@@ -1,4 +1,4 @@
-package tinyshot_test
+package tinybrowser_test
 
 import (
 	"bytes"
@@ -7,13 +7,13 @@ import (
 	"image/png"
 	"log"
 
-	"github.com/Lakeshore-Labs/tinyshot"
-	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/Lakeshore-Labs/tinybrowser-go"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 )
 
 func ExampleRenderHTML() {
-	data, err := tinyshot.RenderHTML(context.Background(),
-		"<!doctype html><h1>Hello, Tinyshot!</h1>", 320, 180)
+	data, err := tinybrowser.RenderHTML(context.Background(),
+		"<!doctype html><h1>Hello, TinyBrowser!</h1>", 320, 180)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func ExampleRenderHTML() {
 // A tab keeps its JavaScript and DOM state until it is dropped or the session closes.
 func ExampleClient_Open() {
 	ctx := context.Background()
-	session, err := (tinyshot.Client{}).Open(ctx)
+	session, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

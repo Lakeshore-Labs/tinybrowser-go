@@ -1,4 +1,4 @@
-package tinyshot
+package tinybrowser
 
 import (
 	"bytes"
@@ -7,7 +7,7 @@ import (
 	"image/png"
 	"time"
 
-	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 )
 
 const documentOrigin = "https://render.invalid/"

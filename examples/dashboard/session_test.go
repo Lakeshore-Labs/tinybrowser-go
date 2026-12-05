@@ -9,8 +9,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Lakeshore-Labs/tinyshot"
-	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/Lakeshore-Labs/tinybrowser-go"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 )
 
 // The fixture starts with an empty root. React must run both to build the
@@ -21,7 +21,7 @@ func TestPaidOrderPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := (tinyshot.Client{}).Open(ctx)
+	s, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
