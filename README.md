@@ -1,128 +1,145 @@
 # tinybrowser-go
 
-Go bindings for the TinyBrowser WebAssembly engine. The `tinybrowser` package runs the browser inside your Go process. Keep a tab open to run JavaScript, inspect the page and send input, or use the `tinyshot` CLI for a single screenshot. The module builds with cgo disabled and runs without a separate browser installation.
+**Drive a headless browser from Go.** Open a tab, run a page’s JavaScript, find controls by accessible name, send keyboard or pointer input, and read back what changed. The tab stays alive between calls. Your Go binary embeds the TinyBrowser WebAssembly engine. It builds with `CGO_ENABLED=0` and needs no separate browser installation.
 
-For example, a coding agent can write a dashboard, render it at phone and desktop widths, and pass the PNGs to a vision model to check whether the chart labels fit. A Go service can use the same call to attach a preview of an HTML report to an email. Self-contained pages render offline.
+## Read the next westbound departure
 
-![Desktop screenshot of the Fieldwork React dashboard](examples/dashboard/dashboard.png)
-
-This dashboard starts as an empty HTML element. React builds the interface when TinyBrowser runs the bundled JavaScript. Node is used only to build the example. [Source and reproduction steps](examples/dashboard/) · [Narrow viewport](examples/dashboard/dashboard-mobile.png)
-
-## Take your first screenshot
-
-With Go 1.25 or newer, run this from a checkout. It writes `screenshot.png` in the current directory.
+From a checkout with Go 1.25 or newer, run the offline example.
 
 ```sh
-go run ./cmd/tinyshot examples/card/card.html
+go run ./examples/departures
 ```
 
-You can also install the CLI and capture a trusted website at a specific viewport size.
-
-```sh
-go install github.com/Lakeshore-Labs/tinybrowser-go/cmd/tinyshot@latest
-tinyshot -width 1280 -height 720 -out site.png https://example.org
+```text
+Eastbound: 08:12 to Saltmarsh
+Westbound: 08:19 to Alder Park
 ```
 
-## Use it from Go
+The page starts eastbound. Go reads the next departure from the DOM, finds **Westbound** in the accessibility tree, clicks the center of that button, and advances the same tab. The second line comes from the timetable after its JavaScript click handler runs. [Run through the Go code](examples/departures/main.go) · [Page source](examples/departures/board.html)
 
-If you used v0.2 or earlier, update your imports using the [v0.3.0 migration notes](https://github.com/Lakeshore-Labs/tinybrowser-go/releases/tag/v0.3.0).
+| On page load | After the click |
+| --- | --- |
+| ![Eastbound selected at North Pier. Next train at 08:12 to Saltmarsh from platform 2.](examples/departures/eastbound.png) | ![Westbound selected in the same tab. Next train at 08:19 to Alder Park from platform 3.](examples/departures/westbound.png) |
+
+Add `-out ./out` to save both PNGs in the `out` directory.
+
+## Install
 
 ```sh
 go get github.com/Lakeshore-Labs/tinybrowser-go
+go install github.com/Lakeshore-Labs/tinybrowser-go/cmd/tinyshot@latest
 ```
 
+The root Go package is `tinybrowser`. The `browser` subpackage contains the typed tab, event, input, and screenshot APIs. The CLI is `tinyshot`. [Go reference](https://pkg.go.dev/github.com/Lakeshore-Labs/tinybrowser-go) · [Migrating from v0.2](https://github.com/Lakeshore-Labs/tinybrowser-go/releases/tag/v0.3.0)
+
+## Inspect a page from Go
+
+An agent can ask which actions are available on a JavaScript-rendered page. This function opens an offline session, lets the page run, and returns the names of its accessible buttons. With the timetable HTML above, the result is `["Eastbound", "Westbound"]`.
+
 ```go
-package main
+package inspect
 
 import (
 	"context"
-	"log"
-	"os"
 
 	"github.com/Lakeshore-Labs/tinybrowser-go"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 )
 
-func main() {
-	const html = `<!doctype html><body><h1>Weekly report</h1><p>42 orders shipped.</p>`
-	data, err := tinybrowser.RenderHTML(context.Background(), html, 640, 240)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := os.WriteFile("report.png", data, 0644); err != nil {
-		log.Fatal(err)
-	}
-}
-```
-
-**HTML.** Inline scripts and styles, and embed images as data URLs. `RenderHTML` declines external requests, including requests for files beside the input HTML.
-
-**URLs.** `RenderURL(ctx, address, width, height, assetHosts...)` permits the initial hostname and any additional asset hostnames you supply. The same rule applies to redirects. The CLI accepts these names through `-asset-hosts`. When a user or model chooses the URL, supply a `tinybrowser.Client.Transport` that enforces your outbound network policy. The default transport can reach internal addresses, and hostname matching allows any port. [Go API](https://pkg.go.dev/github.com/Lakeshore-Labs/tinybrowser-go)
-
-**One-shot capture limits.** Each call starts a fresh tab and captures one viewport. The user’s open tab, cookies, and sign-in state belong to their browser. Width and height must be positive, up to 16 million pixels in total. Each render has a 30-second context deadline that the caller can shorten. Check your own pages for CSS, font, and JavaScript compatibility before relying on the result for a visual regression test.
-
-## Drive a browser tab from Go
-
-Use `tinybrowser.Client.Open` when you want to inspect or change a page between captures. Open one session, create a tab, and call `Wait` after mounting, navigating, or sending input. The same tab retains its DOM, JavaScript, and form state. [Runnable Go example](example_test.go) · [React order-filter test](examples/dashboard/session_test.go)
-
-```go
-func pageText(ctx context.Context, html string) (string, error) {
+func ButtonNames(ctx context.Context, html string) ([]string, error) {
 	session, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer session.Close(context.Background())
 
 	tab, err := browser.Unwrap(session.NewTab(ctx, "https://preview.test/", html))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := session.Wait(ctx, tab); err != nil {
-		return "", err
+		return nil, err
 	}
-	return browser.Unwrap(tab.Text(ctx))
+	tree, err := browser.Unwrap(tab.AxTree(ctx, nil))
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, node := range tree.Nodes {
+		if node.Role == "button" && node.Name != nil {
+			names = append(names, *node.Name)
+		}
+	}
+	return names, nil
 }
 ```
 
-Import `github.com/Lakeshore-Labs/tinybrowser-go/browser` alongside the root package. Its Go types and methods are generated from the embedded TinyBrowser version’s component interface. Use `browser.Unwrap` on methods that return both a component result and a Go error. Page JavaScript exceptions arrive in `tab.Events`, which drains the pending events.
+To act on a control, keep the session open. The timetable example passes the node’s handle to `NodeBox`, sends a pointer-down and pointer-up with `DispatchInput`, then calls `Wait` before reading the updated DOM with `EvalBounded`. [Interaction example](examples/departures/main.go) · [Tab API](https://pkg.go.dev/github.com/Lakeshore-Labs/tinybrowser-go/browser#Tab)
 
-| Task | Methods |
+## Diagnose a page that opened but did not finish rendering
+
+An uncaught JavaScript exception is a page event. After advancing the tab, drain its pending events to see what failed. This helper uses `context`, `fmt`, and the `browser` subpackage.
+
+```go
+func pageError(ctx context.Context, tab browser.Tab) error {
+	events, err := browser.Unwrap(tab.Events(ctx))
+	if err != nil {
+		return err
+	}
+	for _, e := range events {
+		if ex, ok := e.Event.ExceptionThrown(); ok {
+			return fmt.Errorf("page script failed at %s:%d: %s", ex.Filename, ex.Line, ex.Text)
+		}
+	}
+	return nil
+}
+```
+
+`browser.Unwrap` combines the component result and runtime error into a Go value and error. [Working exception test](session_test.go)
+
+## Exercise a React app and capture its layout
+
+The Fieldwork dashboard starts with an empty React root. Its integration test mounts the page, reads five orders from the table, selects **Paid**, and verifies the three remaining rows before taking a second screenshot. [Order-filter test](examples/dashboard/session_test.go)
+
+The same app can be rendered at two viewport widths. At desktop width the chart and sales channels sit side by side. At narrow width they stack and the sidebar becomes top navigation.
+
+| Desktop · 1440 × 1080 | Narrow · 540 × 1540 |
 | --- | --- |
-| Inspect the page | `AxTree`, `QuerySelector`, `NodeState`, `NodeBox`, `Text` |
-| Work with the page | `FocusNode`, `DispatchInput`, `SetFileInput`, `EvalBounded` |
-| Capture pixels | `SetViewport`, `SetDeviceScaleFactor`, `Screenshot` (PNG or JPEG), `Render` (RGBA) |
-| Navigate and diagnose | `Goto`, `Back`, `Forward`, `Frames`, `LastResponse`, `Events` |
-| Share or isolate state | `NewContext`, `Context.OpenTab`, `ExportStorageState`, `ImportStorageState` |
+| <a href="examples/dashboard/dashboard.png"><img src="examples/dashboard/dashboard.png" width="610" alt="Desktop dashboard with a left sidebar, four metrics across, and a five-row order table."></a> | <a href="examples/dashboard/dashboard-mobile.png"><img src="examples/dashboard/dashboard-mobile.png" width="164" alt="Narrow dashboard with top navigation, two metrics per row, and vertically stacked charts."></a> |
 
-Sessions open offline by default. Pass permitted hostnames to `client.Open(ctx, hosts...)` to enable HTTP. Requests use `client.Transport`; dialogs are dismissed unless you supply a handler with `SetPromptHandler`. Calls on one session and its tabs must be serialized. Use separate sessions for concurrent work. Drop tabs and contexts you finish with during a long-running session, and close the session to release the runtime and any remaining resources. When waiting on several tabs, call `Wait` for each tab whose work you want to advance.
+Open either image for the full resolution. Node builds this fixture once. The Go CLI renders both images offline. [Build and reproduce both captures](examples/dashboard/)
 
-The complete API covers the embedded WebAssembly engine. Upstream’s native daemon provides CDP and WebDriver; its JavaScript driver provides Playwright-style locators. [Go bindings](https://pkg.go.dev/github.com/Lakeshore-Labs/tinybrowser-go/browser) · [Versioned interface](browser/browser.wit) · [Upstream drivers](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16)
+## Take a one-shot screenshot with `tinyshot`
 
-## How it fits among other renderers
+From the repository root, the first command captures the timetable’s initial state. The second opens a trusted website. Go callers can use `RenderHTML` or `RenderURL` to get the PNG bytes directly.
 
-Several projects can produce a screenshot from Go. Choose by the engine you want to render the page and how you intend to deploy it.
+```sh
+tinyshot -width 500 -height 340 -out board.png examples/departures/board.html
+tinyshot -width 1280 -height 720 -out site.png https://example.org
+```
 
-| Project | When it fits |
+## Choose the right entry point
+
+| If you need to… | Use |
 | --- | --- |
-| tinybrowser-go | You want TinyBrowser inside an existing Go service. Call it with an HTML string or trusted URL and receive PNG bytes. Your Go HTTP transport handles live requests. |
-| [go-webengine](https://github.com/go-webengine/engine) | A direct alternative for in-process screenshots. Its rendering engine is written in Go, runs page JavaScript, and exposes layout and image APIs. |
-| [Ogre](https://ogre.macawls.dev/) | You generate social cards or slides from HTML and CSS templates and want SVG or JPEG output as well as PNG. It also ships a CLI and HTTP server. |
-| [chromedp](https://github.com/chromedp/examples/tree/main/screenshot) | You need Chrome’s rendering or want to drive the browser before capturing an element, viewport, or full page. Go controls a Chrome process over the DevTools Protocol. |
-| [TinyBrowser](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16) | You want the underlying engine directly. Upstream provides a native browser with WebDriver and CDP, and a WebAssembly package for JavaScript. This module supplies its Go host and screenshot API. |
+| Inspect or change a page across calls | `Client.Open`, then `NewTab`. Call `Wait` on that tab after mounting, navigating, or sending input. |
+| Isolate cookies and storage within one session | `NewContext`, then `Context.OpenTab`. Export or import its storage state when you need to restore it. |
+| Read a specific element or form | `QuerySelector`, `NodeState`, and `NodeAttributes`. Use `AxTree` for roles and accessible names. |
+| Render a self-contained HTML string once | `RenderHTML`. Inline CSS, JavaScript, and images. External requests and sibling files are unavailable in this mode. |
+| Capture a trusted website once | `RenderURL`. Pass additional asset hostnames for CDNs, or use `-asset-hosts` in the CLI. |
+
+**Network and lifecycle.** Sessions start offline. Pass permitted hostnames to `client.Open(ctx, hosts...)` for live requests. Each hostname permits any port, including after a redirect. The default transport can reach internal addresses. If a user or model chooses the URL, enforce outbound policy in `Client.Transport`. Serialize calls within a session and use separate sessions for concurrent work. Drop finished tabs and contexts in long-running sessions. Closing the session releases its runtime.
+
+**Capture limits.** One-shot calls start fresh tabs, accept up to 16 million pixels, and set a 30-second deadline that callers can shorten. TinyBrowser has its own CSS, font, and JavaScript support. Check a representative page when a particular browser’s rendering matters.
+
+**Related tools.** go-webengine also renders scripted pages in-process. Ogre renders HTML/CSS templates for cards and slides. chromedp drives a separate Chrome process when you need Chrome’s rendering. Upstream TinyBrowser supplies the embedded engine and offers CDP and WebDriver through its native daemon. [go-webengine](https://github.com/go-webengine/engine) · [Ogre](https://ogre.macawls.dev/) · [chromedp](https://github.com/chromedp/chromedp) · [TinyBrowser](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16)
 
 ## Development and license
 
 ```sh
 CGO_ENABLED=0 go test ./...
 go vet ./...
-```
-
-To run the dashboard integration test locally, build its React fixture first. Regenerate the bindings after updating the vendored upstream interface.
-
-```sh
-npm --prefix examples/dashboard ci
-npm --prefix examples/dashboard run build
-go test -tags dashboard ./examples/dashboard
 go generate ./browser
 ```
 
-The Go bindings are MIT licensed. The embedded engine is the unmodified `tinybrowser.component.wasm` from `@tinybrowser/wasm` 0.0.16, run by wazy. [License](LICENSE) · [Third-party notices](NOTICE) · [Upstream credits](CREDITS.md) · [Component source and dependency lockfile](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.16/Cargo.lock) · [wazy](https://github.com/samyfodil/wazy)
+The Go bindings are MIT licensed. They are generated from the versioned interface and run the unmodified TinyBrowser 0.0.16 component with wazy. [License](LICENSE) · [Notices](NOTICE) · [Credits](CREDITS.md) · [Component interface](browser/browser.wit) · [Upstream dependency lockfile](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.16/Cargo.lock) · [wazy](https://github.com/samyfodil/wazy)

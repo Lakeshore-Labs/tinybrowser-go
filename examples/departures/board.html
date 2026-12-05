@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>North Pier departures</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f6f2e8; color: #142e33; font: 16px sans-serif }
+  header, main { padding: 18px 24px }
+  header { display: flex; align-items: center; justify-content: space-between; background: #142e33; color: #fff }
+  h1 { font-size: 22px; margin: 0 }
+  nav { display: flex; gap: 4px }
+  button { padding: 7px 10px; border: 1px solid #789294; background: #142e33; color: #fff; font: 14px sans-serif }
+  button[aria-pressed="true"] { color: #142e33; background: #ffd16f; border-color: #ffd16f }
+  .next { background: #ffd16f; padding: 17px 24px 20px }
+  .label { margin: 0; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase }
+  .service { display: flex; align-items: baseline; gap: 16px; margin-top: 4px }
+  #time { font-size: 54px; letter-spacing: -2px }
+  #to { font-size: 25px }
+  #details { margin: 4px 0 0; font-size: 15px }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px }
+  td { border-top: 1px solid #b8c3b9; padding: 10px 0 }
+  td:first-child { width: 75px }
+  td:last-child { text-align: right; color: #486064; font-size: 14px }
+</style>
+<header>
+  <h1>North Pier</h1>
+  <nav aria-label="Train direction">
+    <button aria-pressed="true">Eastbound</button>
+    <button aria-pressed="false">Westbound</button>
+  </nav>
+</header>
+<section class="next" aria-label="Next departure">
+  <p class="label">Next departure</p>
+  <div class="service"><span id="time"></span><span id="to"></span></div>
+  <p id="details"></p>
+</section>
+<main>
+  <p class="label">Later departures</p>
+  <table aria-label="Later departures"><tbody></tbody></table>
+</main>
+<script>
+  const timetable = {
+    Eastbound: [["08:12", "Saltmarsh", 2], ["08:28", "Harbor Point", 1], ["08:46", "Saltmarsh", 2]],
+    Westbound: [["08:19", "Alder Park", 3], ["08:34", "West Market", 4], ["08:52", "Alder Park", 3]]
+  };
+  function show(direction) {
+    const [next, ...later] = timetable[direction];
+    document.querySelector("#time").textContent = next[0];
+    document.querySelector("#to").textContent = next[1];
+    document.querySelector("#details").textContent = direction + " from platform " + next[2];
+    for (const button of document.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(button.textContent === direction));
+    }
+    const body = document.querySelector("tbody");
+    body.textContent = "";
+    for (const [time, destination, platform] of later) {
+      const row = document.createElement("tr");
+      for (const text of [time, destination, "Platform " + platform]) {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        row.appendChild(cell);
+      }
+      body.appendChild(row);
+    }
+  }
+  for (const button of document.querySelectorAll("button")) {
+    button.addEventListener("click", () => show(button.textContent));
+  }
+  show("Eastbound");
+</script>
+</html>
