@@ -70,6 +70,10 @@ go vet ./...
 go run ./cmd/tinyshot -out card.png testdata/card.html
 ```
 
+## React and shadcn/ui example
+
+See the [Fieldwork dashboard](examples/dashboard/README.md) for a runnable React fixture and desktop and narrow screenshots rendered by Tinyshot.
+
 ## License and component source
 
 Tinyshot uses the [MIT license](LICENSE). It embeds the unmodified `dist/wasm/tinybrowser.component.wasm` from [@tinybrowser/wasm 0.0.16](https://www.npmjs.com/package/@tinybrowser/wasm/v/0.0.16) and runs it with [wazy](https://github.com/samyfodil/wazy). The [TinyBrowser source at v0.0.16](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16) includes the build inputs and [Cargo.lock](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.16/Cargo.lock). See the upstream [notices](NOTICE) and [credits](CREDITS.md) for the bundled component.
