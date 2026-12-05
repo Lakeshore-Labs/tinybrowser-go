@@ -1,4 +1,4 @@
-// Command departures takes two screenshots of one offline tab.
+// Command departures switches directions on an offline timetable and prints the next trains.
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 var board string
 
 func main() {
-	out := flag.String("out", ".", "directory for the two PNGs")
+	out := flag.String("out", "", "optionally save a PNG of each direction in this directory")
 	flag.Parse()
 	if err := run(context.Background(), *out); err != nil {
 		log.Fatal(err)
@@ -26,8 +26,10 @@ func main() {
 }
 
 func run(ctx context.Context, out string) error {
-	if err := os.MkdirAll(out, 0755); err != nil {
-		return err
+	if out != "" {
+		if err := os.MkdirAll(out, 0755); err != nil {
+			return err
+		}
 	}
 	session, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
@@ -42,32 +44,33 @@ func run(ctx context.Context, out string) error {
 	if _, err := browser.Unwrap(tab.SetViewport(ctx, width, height)); err != nil {
 		return err
 	}
-	capture := func(name string) error {
+	readDeparture := func(filename string) error {
 		if err := session.Wait(ctx, tab); err != nil {
 			return err
 		}
 		next, err := browser.Unwrap(tab.EvalBounded(ctx,
-			`document.querySelector("#time").textContent + " to " + document.querySelector("#to").textContent`, 1000))
+			`document.querySelector('button[aria-pressed="true"]').textContent + ": " +
+			 document.querySelector("#time").textContent + " to " + document.querySelector("#to").textContent`, 1000))
 		if err != nil {
 			return err
+		}
+		fmt.Println(next)
+		if out == "" {
+			return nil
 		}
 		data, err := browser.Unwrap(tab.Screenshot(ctx, browser.ScreenshotRequest{Width: width, Height: height}))
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(out, name), data, 0644); err != nil {
-			return err
-		}
-		fmt.Printf("%s  %s\n", name, next)
-		return nil
+		return os.WriteFile(filepath.Join(out, filename), data, 0644)
 	}
-	if err := capture("eastbound.png"); err != nil {
+	if err := readDeparture("eastbound.png"); err != nil {
 		return err
 	}
 	if err := clickButton(ctx, tab, "Westbound"); err != nil {
 		return err
 	}
-	return capture("westbound.png")
+	return readDeparture("westbound.png")
 }
 
 // Use the accessible name and the engine's hit target so the example also
