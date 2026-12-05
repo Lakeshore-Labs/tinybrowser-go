@@ -1,18 +1,33 @@
 # Tinyshot
 
-Tinyshot is a Go library and command-line tool for rendering HTML or a trusted URL to a PNG. It runs an embedded [TinyBrowser](https://github.com/tinybrowser-dev/tinybrowser) WebAssembly component in-process. A Go 1.25 or newer toolchain is sufficient to build it, including with `CGO_ENABLED=0`.
+Tinyshot turns an HTML string or a trusted URL into PNG bytes. It runs the TinyBrowser WebAssembly engine inside your Go process, so the same binary that generates a page can execute its JavaScript and take its screenshot. It builds with cgo disabled and runs without a separate browser installation.
 
-![A sample card rendered by Tinyshot](screenshot.png)
+For example, a coding agent can write a dashboard, render it at phone and desktop widths, and pass the PNGs to a vision model to check whether the chart labels fit. A Go service can use the same call to attach a preview of an HTML report to an email. Self-contained pages render offline.
+
+![Tinyshot rendering of the Fieldwork React dashboard](examples/dashboard/dashboard.png)
+
+This dashboard starts as an empty HTML element. React builds the interface when Tinyshot runs the bundled JavaScript. Node is used only to build the example. [Source and reproduction steps](examples/dashboard/) · [Narrow viewport](examples/dashboard/dashboard-mobile.png)
+
+## Take your first screenshot
+
+With Go 1.25 or newer, run this from a checkout. It writes `screenshot.png` in the current directory.
+
+```sh
+go run ./cmd/tinyshot examples/card/card.html
+```
+
+You can also install the CLI and capture a trusted website at a specific viewport size.
+
+```sh
+go install github.com/Lakeshore-Labs/tinyshot/cmd/tinyshot@latest
+tinyshot -width 1280 -height 720 -out site.png https://example.org
+```
 
 ## Use it from Go
-
-Add the module to your project.
 
 ```sh
 go get github.com/Lakeshore-Labs/tinyshot
 ```
-
-This program writes a 640 × 240 PNG to the current directory.
 
 ```go
 package main
@@ -26,54 +41,40 @@ import (
 )
 
 func main() {
-	const html = `<!doctype html><body style="background:#15243c;color:white"><h1>Hello, Tinyshot!</h1></body>`
+	const html = `<!doctype html><body><h1>Weekly report</h1><p>42 orders shipped.</p>`
 	data, err := tinyshot.RenderHTML(context.Background(), html, 640, 240)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.WriteFile("hello.png", data, 0644); err != nil {
+	if err := os.WriteFile("report.png", data, 0644); err != nil {
 		log.Fatal(err)
 	}
 }
 ```
 
-`RenderHTML` works offline. Inline your styles and scripts, and embed images as data URLs. Each render starts with a fresh tab. Width and height are positive pixel counts, up to 16 million pixels in total. The renderer sets a 30-second context deadline and respects an earlier deadline supplied by the caller.
+**HTML.** Inline scripts and styles, and embed images as data URLs. `RenderHTML` declines external requests, including requests for files beside the input HTML.
 
-## Capture a trusted URL
+**URLs.** `RenderURL(ctx, address, width, height, assetHosts...)` permits the initial hostname and any additional asset hostnames you supply. The same rule applies to redirects. The CLI accepts these names through `-asset-hosts`. When a user or model chooses the URL, supply a `tinyshot.Client.Transport` that enforces your outbound network policy. The default transport can reach internal addresses, and hostname matching allows any port. [Go API](https://pkg.go.dev/github.com/Lakeshore-Labs/tinyshot)
 
-```go
-data, err := tinyshot.RenderURL(ctx, "https://example.org", 1280, 720)
-```
+**Capture limits.** Each call starts a fresh tab and captures one viewport. The user’s open tab, cookies, and sign-in state belong to their browser. Width and height must be positive, up to 16 million pixels in total. Each render has a 30-second context deadline that the caller can shorten. Check your own pages for CSS, font, and JavaScript compatibility before relying on the result for a visual regression test.
 
-The initial hostname can serve scripts, styles, images, and redirects. Pass additional asset hostnames as trailing arguments when a page uses a CDN. A hostname match permits any port. Each call starts a new browser session, so it has no access to a user's open tab or sign-in state. TinyBrowser runs scripts and processes pending requests before capturing the viewport. Pages that depend on browser-specific features or long-running interactions can render differently.
+## How it fits among other renderers
 
-For applications that choose URLs on behalf of a user or model, configure a `tinyshot.Client` with an `http.RoundTripper` that enforces your outbound network policy. Its `RenderURL` method uses that transport for navigation, redirects, and assets. The default transport can reach addresses available to the Go process, including internal services.
+Several projects can produce a screenshot from Go. Choose by the engine you want to render the page and how you intend to deploy it.
 
-## Use the CLI
+| Project | When it fits |
+| --- | --- |
+| Tinyshot | You want TinyBrowser inside an existing Go service. Call it with an HTML string or trusted URL and receive PNG bytes. Your Go HTTP transport handles live requests. |
+| [go-webengine](https://github.com/go-webengine/engine) | A direct alternative for in-process screenshots. Its rendering engine is written in Go, runs page JavaScript, and exposes layout and image APIs. |
+| [Ogre](https://ogre.macawls.dev/) | You generate social cards or slides from HTML and CSS templates and want SVG or JPEG output as well as PNG. It also ships a CLI and HTTP server. |
+| [chromedp](https://github.com/chromedp/examples/tree/main/screenshot) | You need Chrome’s rendering or want to drive the browser before capturing an element, viewport, or full page. Go controls a Chrome process over the DevTools Protocol. |
+| [TinyBrowser](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16) | You want the underlying engine directly. Upstream provides a native browser with WebDriver and CDP, and a WebAssembly package for JavaScript. Tinyshot supplies its Go host and screenshot API. |
 
-```sh
-go install github.com/Lakeshore-Labs/tinyshot/cmd/tinyshot@latest
-tinyshot -out card.png page.html
-tinyshot -width 1280 -height 720 -out site.png https://example.org
-tinyshot -asset-hosts cdn.example.org,images.example.org -out site.png https://example.org
-```
-
-The executable is installed in `$(go env GOBIN)` when set, otherwise in the Go workspace's `bin` directory (usually `$HOME/go/bin`). Run `tinyshot -help` to list the flags.
-
-## Build and test
-
-From a checkout, the tests render the documented Go example and exercise live pages against local HTTP servers.
+## Development and license
 
 ```sh
 CGO_ENABLED=0 go test ./...
 go vet ./...
-go run ./cmd/tinyshot -out card.png testdata/card.html
 ```
 
-## React and shadcn/ui example
-
-See the [Fieldwork dashboard](examples/dashboard/README.md) for a runnable React fixture and desktop and narrow screenshots rendered by Tinyshot.
-
-## License and component source
-
-Tinyshot uses the [MIT license](LICENSE). It embeds the unmodified `dist/wasm/tinybrowser.component.wasm` from [@tinybrowser/wasm 0.0.16](https://www.npmjs.com/package/@tinybrowser/wasm/v/0.0.16) and runs it with [wazy](https://github.com/samyfodil/wazy). The [TinyBrowser source at v0.0.16](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16) includes the build inputs and [Cargo.lock](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.16/Cargo.lock). See the upstream [notices](NOTICE) and [credits](CREDITS.md) for the bundled component.
+Tinyshot is MIT licensed. The embedded engine is the unmodified `tinybrowser.component.wasm` from `@tinybrowser/wasm` 0.0.16, run by wazy. [License](LICENSE) · [Third-party notices](NOTICE) · [Upstream credits](CREDITS.md) · [Component source and dependency lockfile](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.16/Cargo.lock) · [wazy](https://github.com/samyfodil/wazy)
