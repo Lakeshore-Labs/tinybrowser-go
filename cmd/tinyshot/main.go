@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Lakeshore-Labs/tinyshot"
+	"github.com/Lakeshore-Labs/tinybrowser-go"
 )
 
 func main() {
@@ -23,13 +23,13 @@ func main() {
 	var err error
 	input := flag.Arg(0)
 	if strings.HasPrefix(input, "https://") || strings.HasPrefix(input, "http://") {
-		data, err = tinyshot.RenderURL(context.Background(), input, uint32(*width), uint32(*height), strings.Split(*hosts, ",")...)
+		data, err = tinybrowser.RenderURL(context.Background(), input, uint32(*width), uint32(*height), strings.Split(*hosts, ",")...)
 	} else {
 		html, readErr := os.ReadFile(input)
 		if readErr != nil {
 			log.Fatal(readErr)
 		}
-		data, err = tinyshot.RenderHTML(context.Background(), string(html), uint32(*width), uint32(*height))
+		data, err = tinybrowser.RenderHTML(context.Background(), string(html), uint32(*width), uint32(*height))
 	}
 	if err != nil {
 		log.Fatal(err)

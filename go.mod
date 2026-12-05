@@ -1,4 +1,4 @@
-module github.com/Lakeshore-Labs/tinyshot
+module github.com/Lakeshore-Labs/tinybrowser-go
 
 go 1.25.0
 

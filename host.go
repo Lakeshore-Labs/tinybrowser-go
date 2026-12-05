@@ -1,11 +1,11 @@
-package tinyshot
+package tinybrowser
 
 import (
 	"context"
 	"net/http"
 	"slices"
 
-	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 )
 
 type pageFetch struct {

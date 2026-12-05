@@ -1,4 +1,4 @@
-package tinyshot
+package tinybrowser
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 )
 
 func TestRenderURLAppliesExternalScript(t *testing.T) {

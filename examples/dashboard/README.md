@@ -2,7 +2,7 @@
 
 Fieldwork is a React dashboard with sample commerce data. It uses shadcn/ui Button, Card, and Badge components, Tailwind CSS, and Lucide icons. The dashboard includes date-range switching, sales and orders views, an order-status filter, and CSV export.
 
-From the repository root, build the self-contained HTML and capture it with Tinyshot.
+From the repository root, build the self-contained HTML and capture it with the `tinyshot` CLI.
 
 ```sh
 npm --prefix examples/dashboard ci

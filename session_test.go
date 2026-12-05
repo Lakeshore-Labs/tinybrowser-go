@@ -1,4 +1,4 @@
-package tinyshot_test
+package tinybrowser_test
 
 import (
 	"bytes"
@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Lakeshore-Labs/tinyshot"
-	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/Lakeshore-Labs/tinybrowser-go"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 )
 
 func TestPersistentTab(t *testing.T) {
 	ctx := t.Context()
-	s, err := (tinyshot.Client{}).Open(ctx)
+	s, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,12 +65,12 @@ func TestPersistentTab(t *testing.T) {
 
 func TestWaitRejectsTabFromAnotherSession(t *testing.T) {
 	ctx := t.Context()
-	first, err := (tinyshot.Client{}).Open(ctx)
+	first, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close(ctx)
-	second, err := (tinyshot.Client{}).Open(ctx)
+	second, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestWaitRejectsTabFromAnotherSession(t *testing.T) {
 }
 
 func TestRenderHTMLDoesNotWaitForFutureTimers(t *testing.T) {
-	data, err := tinyshot.RenderHTML(t.Context(), `<body style="background:#00ff00"><script>setTimeout(()=>document.body.style.background="#ff0000",400)</script></body>`, 64, 64)
+	data, err := tinybrowser.RenderHTML(t.Context(), `<body style="background:#00ff00"><script>setTimeout(()=>document.body.style.background="#ff0000",400)</script></body>`, 64, 64)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRenderHTMLDoesNotWaitForFutureTimers(t *testing.T) {
 
 func TestBrowserReportsPageExceptions(t *testing.T) {
 	ctx := t.Context()
-	s, err := (tinyshot.Client{}).Open(ctx)
+	s, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestBrowserReportsPageExceptions(t *testing.T) {
 
 func TestContextsIsolateStoredCookies(t *testing.T) {
 	ctx := t.Context()
-	s, err := (tinyshot.Client{}).Open(ctx)
+	s, err := (tinybrowser.Client{}).Open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
