@@ -15,9 +15,24 @@ import (
 	"github.com/samyfodil/wazy/component"
 )
 
-// RenderURL captures a trusted URL. The navigation hostname and explicitly
-// supplied asset hostnames are the only hosts the renderer may fetch.
+// Client renders trusted HTTP and HTTPS pages. Its zero value is ready to use.
+type Client struct {
+	// Transport performs each permitted HTTP exchange, including asset requests.
+	// A nil Transport uses http.DefaultTransport.
+	Transport http.RoundTripper
+}
+
+// RenderURL captures a trusted URL as a PNG using the default HTTP transport.
+// See [Client.RenderURL] for hostname and redirect handling.
 func RenderURL(ctx context.Context, address string, width, height uint32, assetHosts ...string) ([]byte, error) {
+	return Client{}.RenderURL(ctx, address, width, height, assetHosts...)
+}
+
+// RenderURL captures a fresh viewport at address. Only the initial hostname
+// and assetHosts may be fetched, including after a redirect. Hostname checks
+// permit any port and do not restrict resolved IP addresses. Applications
+// accepting untrusted destinations must enforce their network policy in Transport.
+func (c Client) RenderURL(ctx context.Context, address string, width, height uint32, assetHosts ...string) ([]byte, error) {
 	page, err := url.Parse(address)
 	if err != nil || !webURL(page) {
 		return nil, fmt.Errorf("expected an HTTPS or HTTP URL")
@@ -25,6 +40,7 @@ func RenderURL(ctx context.Context, address string, width, height uint32, assetH
 	fetch := &pageFetch{
 		hosts: append([]string{page.Hostname()}, assetHosts...),
 		client: http.Client{
+			Transport: c.Transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
