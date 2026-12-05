@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samyfodil/wazy/component"
+	"github.com/Lakeshore-Labs/tinyshot/browser"
+	"github.com/samyfodil/wazy/component/witgo"
 )
 
 // Client renders trusted HTTP and HTTPS pages. Its zero value is ready to use.
@@ -37,87 +38,67 @@ func (c Client) RenderURL(ctx context.Context, address string, width, height uin
 	if err != nil || !webURL(page) {
 		return nil, fmt.Errorf("expected an HTTPS or HTTP URL")
 	}
-	fetch := &pageFetch{
-		hosts: append([]string{page.Hostname()}, assetHosts...),
-		client: http.Client{
-			Transport: c.Transport,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-	}
-	return render(ctx, "", address, width, height, fetch)
-}
-
-type pageFetch struct {
-	hosts   []string
-	pending [][]component.Value
-	client  http.Client
+	return c.render(ctx, "", address, width, height, append([]string{page.Hostname()}, assetHosts...))
 }
 
 func webURL(u *url.URL) bool {
 	return u != nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil
 }
 
-func (f *pageFetch) cancel(id component.Value) {
-	f.pending = slices.DeleteFunc(f.pending, func(request []component.Value) bool {
-		return request[0] == id
-	})
-}
-
-func (f *pageFetch) exchange(ctx context.Context, data []component.Value) component.ResultValue {
-	const (
-		connect = uint32(1)
-		timeout = uint32(3)
-		limit   = uint32(4)
-	)
-	failure := func(code uint32) component.ResultValue { return component.ResultValue{IsErr: true, Payload: code} }
-	address, err := url.Parse(data[3].(string))
+func (f *pageFetch) exchange(ctx context.Context, data browser.FetchRequest) witgo.Result[browser.FetchResponse, browser.FetchError] {
+	failure := witgo.Err[browser.FetchResponse, browser.FetchError]
+	address, err := url.Parse(data.URL)
 	if err != nil || !webURL(address) || !slices.ContainsFunc(f.hosts, func(host string) bool {
 		return strings.EqualFold(host, address.Hostname())
 	}) {
-		return failure(connect)
+		return failure(browser.FetchErrorConnect)
 	}
-	ms, ok := data[6].(uint64)
-	if !ok {
-		ms = 10_000
+	ms := uint64(10_000)
+	if data.TimeoutMs != nil {
+		ms = *data.TimeoutMs
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(ms, 10_000))*time.Millisecond)
 	defer cancel()
 
-	body, _ := data[5].([]byte)
-	req, err := http.NewRequestWithContext(ctx, data[2].(string), address.String(), bytes.NewReader(body))
-	if err != nil {
-		return failure(connect)
+	var body []byte
+	if data.Body != nil {
+		body = *data.Body
 	}
-	for _, value := range data[4].([]component.Value) {
-		header := value.([]component.Value)
-		name := header[0].(string)
-		if !strings.EqualFold(name, "Accept-Encoding") {
-			req.Header.Add(name, header[1].(string))
+	req, err := http.NewRequestWithContext(ctx, data.Method, address.String(), bytes.NewReader(body))
+	if err != nil {
+		return failure(browser.FetchErrorConnect)
+	}
+	for _, header := range data.Headers {
+		if !strings.EqualFold(header.Name, "Accept-Encoding") {
+			req.Header.Add(header.Name, header.Value)
 		}
 	}
 	res, err := f.client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return failure(timeout)
+			return failure(browser.FetchErrorTimeout)
 		}
-		return failure(connect)
+		return failure(browser.FetchErrorConnect)
 	}
 	defer res.Body.Close()
-	capacity := int64(min(data[7].(uint64), 16<<20))
+	capacity := int64(min(data.MaxBodyBytes, 16<<20))
 	content, err := io.ReadAll(io.LimitReader(res.Body, capacity+1))
 	if err != nil {
-		return failure(connect)
+		return failure(browser.FetchErrorConnect)
 	}
 	if int64(len(content)) > capacity {
-		return failure(limit)
+		return failure(browser.FetchErrorLimit)
 	}
-	headers := []component.Value{}
+	var headers []browser.Header
 	for name, values := range res.Header {
 		for _, value := range values {
-			headers = append(headers, []component.Value{name, value})
+			headers = append(headers, browser.Header{Name: name, Value: value})
 		}
 	}
-	return component.ResultValue{Payload: []component.Value{uint32(res.StatusCode), res.ProtoMajor == 2, headers, content}}
+	return witgo.Ok[browser.FetchResponse, browser.FetchError](browser.FetchResponse{
+		Status:  uint16(res.StatusCode),
+		Http2:   res.ProtoMajor == 2,
+		Headers: headers,
+		Body:    content,
+	})
 }

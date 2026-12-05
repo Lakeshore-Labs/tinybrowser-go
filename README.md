@@ -56,7 +56,44 @@ func main() {
 
 **URLs.** `RenderURL(ctx, address, width, height, assetHosts...)` permits the initial hostname and any additional asset hostnames you supply. The same rule applies to redirects. The CLI accepts these names through `-asset-hosts`. When a user or model chooses the URL, supply a `tinyshot.Client.Transport` that enforces your outbound network policy. The default transport can reach internal addresses, and hostname matching allows any port. [Go API](https://pkg.go.dev/github.com/Lakeshore-Labs/tinyshot)
 
-**Capture limits.** Each call starts a fresh tab and captures one viewport. The user’s open tab, cookies, and sign-in state belong to their browser. Width and height must be positive, up to 16 million pixels in total. Each render has a 30-second context deadline that the caller can shorten. Check your own pages for CSS, font, and JavaScript compatibility before relying on the result for a visual regression test.
+**One-shot capture limits.** Each call starts a fresh tab and captures one viewport. The user’s open tab, cookies, and sign-in state belong to their browser. Width and height must be positive, up to 16 million pixels in total. Each render has a 30-second context deadline that the caller can shorten. Check your own pages for CSS, font, and JavaScript compatibility before relying on the result for a visual regression test.
+
+## Drive a browser tab from Go
+
+Use `tinyshot.Client.Open` when you want to inspect or change a page between captures. Open one session, create a tab, and call `Wait` after mounting, navigating, or sending input. The same tab retains its DOM, JavaScript, and form state. [Runnable Go example](example_test.go) · [React order-filter test](examples/dashboard/session_test.go)
+
+```go
+func pageText(ctx context.Context, html string) (string, error) {
+	session, err := (tinyshot.Client{}).Open(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer session.Close(context.Background())
+
+	tab, err := browser.Unwrap(session.NewTab(ctx, "https://preview.test/", html))
+	if err != nil {
+		return "", err
+	}
+	if err := session.Wait(ctx, tab); err != nil {
+		return "", err
+	}
+	return browser.Unwrap(tab.Text(ctx))
+}
+```
+
+Import `github.com/Lakeshore-Labs/tinyshot/browser` alongside the root package. Its Go types and methods are generated from the embedded TinyBrowser version’s component interface. Use `browser.Unwrap` on methods that return both a component result and a Go error. Page JavaScript exceptions arrive in `tab.Events`, which drains the pending events.
+
+| Task | Methods |
+| --- | --- |
+| Inspect the page | `AxTree`, `QuerySelector`, `NodeState`, `NodeBox`, `Text` |
+| Work with the page | `FocusNode`, `DispatchInput`, `SetFileInput`, `EvalBounded` |
+| Capture pixels | `SetViewport`, `SetDeviceScaleFactor`, `Screenshot` (PNG or JPEG), `Render` (RGBA) |
+| Navigate and diagnose | `Goto`, `Back`, `Forward`, `Frames`, `LastResponse`, `Events` |
+| Share or isolate state | `NewContext`, `Context.OpenTab`, `ExportStorageState`, `ImportStorageState` |
+
+Sessions open offline by default. Pass permitted hostnames to `client.Open(ctx, hosts...)` to enable HTTP. Requests use `client.Transport`; dialogs are dismissed unless you supply a handler with `SetPromptHandler`. Calls on one session and its tabs must be serialized. Use separate sessions for concurrent work. Drop tabs and contexts you finish with during a long-running session, and close the session to release the runtime and any remaining resources. When waiting on several tabs, call `Wait` for each tab whose work you want to advance.
+
+The complete API covers the embedded WebAssembly engine. Upstream’s native daemon provides CDP and WebDriver; its JavaScript driver provides Playwright-style locators. [Go bindings](https://pkg.go.dev/github.com/Lakeshore-Labs/tinyshot/browser) · [Versioned interface](browser/browser.wit) · [Upstream drivers](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16)
 
 ## How it fits among other renderers
 
@@ -75,6 +112,15 @@ Several projects can produce a screenshot from Go. Choose by the engine you want
 ```sh
 CGO_ENABLED=0 go test ./...
 go vet ./...
+```
+
+To run the dashboard integration test locally, build its React fixture first. Regenerate the bindings after updating the vendored upstream interface.
+
+```sh
+npm --prefix examples/dashboard ci
+npm --prefix examples/dashboard run build
+go test -tags dashboard ./examples/dashboard
+go generate ./browser
 ```
 
 Tinyshot is MIT licensed. The embedded engine is the unmodified `tinybrowser.component.wasm` from `@tinybrowser/wasm` 0.0.16, run by wazy. [License](LICENSE) · [Third-party notices](NOTICE) · [Upstream credits](CREDITS.md) · [Component source and dependency lockfile](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.16/Cargo.lock) · [wazy](https://github.com/samyfodil/wazy)
