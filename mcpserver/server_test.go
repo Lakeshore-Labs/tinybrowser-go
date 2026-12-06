@@ -2,6 +2,7 @@ package mcpserver_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image/png"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Lakeshore-Labs/tinybrowser-go"
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
 	"github.com/Lakeshore-Labs/tinybrowser-go/mcpserver"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -42,6 +44,8 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 		page = `<title>Long</title><form aria-label="Checkout"><button type=button onclick="this.textContent='Paid'">Pay</button></form><ul>` + strings.Repeat(`<li><a href="/about">A book</a></li>`, 1500) + `</ul>` + `<footer><button id=leave onclick="this.textContent='Left'">Leave</button></footer>`
 	case "/cdn":
 		page = `<title>Styled</title><h1>Styled</h1><script src="https://cdn.test/app.js"></script>`
+	case "/working":
+		page = `<title>Working</title><h1>Working</h1><script>for (let i = 0; i < 3e8; i++);</script>`
 	case "/down":
 		return nil, errors.New("connection refused")
 	}
@@ -309,5 +313,37 @@ func TestAClosedBrowserAsksForANavigationAndOpensAgain(t *testing.T) {
 	}
 	if page, res := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/about"}); res.IsError || !strings.Contains(page, "Page: About") {
 		t.Errorf("a navigation after close: %q", page)
+	}
+}
+
+// The engine does not run again after a call of it is cut short, so a call its caller gives up on while the page's
+// script runs still finishes, and the next reads the page.
+func TestACancelledCallLeavesTheTabWorking(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "navigate", map[string]any{"url": "http://shop.test/"})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "navigate", Arguments: map[string]any{"url": "http://shop.test/working"}})
+	if page, res := call(t, cs, "snapshot", nil); res.IsError || !strings.Contains(page, "Working") {
+		t.Fatalf("after a cancelled navigate:\n%s", page)
+	}
+}
+
+func TestTabGivesTheCallerThePageTheAgentDrives(t *testing.T) {
+	cs, b, _ := connect(t)
+	typed := func(ctx context.Context, _ *tinybrowser.Session, tab browser.Tab) error {
+		_, err := browser.Unwrap(tab.DispatchInput(ctx, browser.InputEventInsertText("Ada")))
+		return err
+	}
+	if err := b.Tab(t.Context(), typed); !errors.Is(err, mcpserver.ErrNoPage) {
+		t.Fatalf("with no page open: %v", err)
+	}
+	page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/keys"})
+	call(t, cs, "click", map[string]any{"ref": ref(t, page, `textbox "Note"`)})
+	if err := b.Tab(t.Context(), typed); err != nil {
+		t.Fatal(err)
+	}
+	if page, _ := call(t, cs, "snapshot", nil); !strings.Contains(page, "Ada") {
+		t.Fatalf("the agent does not see what was typed:\n%s", page)
 	}
 }
