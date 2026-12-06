@@ -2,6 +2,7 @@ package mcpserver_test
 
 import (
 	"bytes"
+	"errors"
 	"image/png"
 	"io"
 	"net/http"
@@ -41,6 +42,8 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 		page = `<title>Long</title><form aria-label="Checkout"><button type=button onclick="this.textContent='Paid'">Pay</button></form><ul>` + strings.Repeat(`<li><a href="/about">A book</a></li>`, 1500) + `</ul>` + `<footer><button id=leave onclick="this.textContent='Left'">Leave</button></footer>`
 	case "/cdn":
 		page = `<title>Styled</title><h1>Styled</h1><script src="https://cdn.test/app.js"></script>`
+	case "/down":
+		return nil, errors.New("connection refused")
 	}
 	s.documents.Add(1)
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(page)), Request: r}, nil
@@ -99,6 +102,18 @@ func TestNavigateReturnsThePageAsASnapshot(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the snapshot lacks %q:\n%s", want, page)
 		}
+	}
+}
+
+// A navigation that fails leaves the page before it in place, which is not the page asked for.
+func TestNavigateReportsAPageThatDidNotLoad(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "navigate", map[string]any{"url": "http://shop.test/"})
+	if page, res := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/down"}); !res.IsError {
+		t.Fatalf("a page that did not load read as:\n%s", page)
+	}
+	if page, res := call(t, cs, "snapshot", nil); res.IsError || !strings.Contains(page, "Page: Orders") {
+		t.Fatalf("the page before it: %s", page)
 	}
 }
 

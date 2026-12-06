@@ -225,12 +225,18 @@ func (b *Browser) navigate(ctx context.Context, address string) error {
 		}
 		b.session, b.tab = session, tab
 	}
+	// The events before this navigation are not its own.
+	b.drain(ctx)
 	if _, err := browser.Unwrap(b.tab.Goto(ctx, address)); err != nil {
 		return err
 	}
 	// The document itself arrives within the wait's short settling time; what a busy page still does, then waits for.
 	if _, err := b.session.WaitFor(ctx, b.tab, 0); err != nil && !errors.Is(err, tinybrowser.ErrBusy) {
 		return err
+	}
+	// A navigation that fails leaves the page before it, and its response, in place.
+	if b.drain(ctx) {
+		return fmt.Errorf("%s did not load", address)
 	}
 	res, err := b.tab.LastResponse(ctx)
 	if err != nil {
@@ -383,13 +389,16 @@ func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
 }
 
 // drain takes the page's events since the last call: its uncaught exceptions and console errors, a line each
-// for the next answer.
-func (b *Browser) drain(ctx context.Context) {
+// for the next answer. It reports whether a navigation failed among them.
+func (b *Browser) drain(ctx context.Context) (failed bool) {
 	events, err := browser.Unwrap(b.tab.Events(ctx))
 	if err != nil {
-		return
+		return false
 	}
 	for _, e := range events {
+		if _, ok := e.Event.NavigationFailed(); ok {
+			failed = true
+		}
 		if thrown, ok := e.Event.ExceptionThrown(); ok {
 			b.logged = append(b.logged, fmt.Sprintf("Page error: %s (%s:%d)", thrown.Text, thrown.Filename, thrown.Line))
 		}
@@ -397,6 +406,7 @@ func (b *Browser) drain(ctx context.Context) {
 			b.logged = append(b.logged, "Console error: "+consoleText(logged.F1))
 		}
 	}
+	return failed
 }
 
 // consoleText is a console call's arguments as one line. The engine gives each as a JSON object: a primitive
