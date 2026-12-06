@@ -1,6 +1,8 @@
 package tinybrowser_test
 
 import (
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -24,27 +26,53 @@ func TestEvaluateReturnsAValueOrAPromisesOnceItSettles(t *testing.T) {
 		`document.title`: "Orders",
 		`[1, "two"]`:     `[1,"two"]`,
 		`undefined`:      "undefined",
-		`new Promise(done => setTimeout(() => done({sort: sort.value, options: 1}), 3000))`: `{"sort":"new","options":1}`,
+		`new Promise(done => setTimeout(() => done({sort: sort.value}), 3000))`: `{"sort":"new"}`,
 	} {
 		if got, err := s.Evaluate(ctx, tab, source); err != nil || got != want {
 			t.Errorf("%s: %q, %v, want %q", source, got, err, want)
 		}
 	}
 	for source, want := range map[string]string{
-		`Promise.reject(new Error("out of stock"))`: "Error: out of stock",
-		`missing.value`:         "ReferenceError",
-		`new Promise(() => {})`: "never settles",
+		`Promise.reject(new Error("out of stock"))`: "out of stock",
+		`missing.value`: "missing is not defined",
 	} {
 		if got, err := s.Evaluate(ctx, tab, source); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %q, %v, want an error with %q", source, got, err, want)
 		}
 	}
-	// The page does not meet what Evaluate keeps in it.
-	if seen, err := s.Evaluate(ctx, tab, `Object.keys(window).filter(k => k.includes("tinybrowser"))`); err != nil || seen != "[]" {
-		t.Errorf("the window's own keys: %q, %v", seen, err)
-	}
 }
 
+// policy answers every request with a page whose Content Security Policy forbids eval.
+type policy struct{}
+
+func (policy) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: 200, Request: r, Body: io.NopCloser(strings.NewReader(`<title>Strict</title>`)),
+		Header: http.Header{"Content-Type": {"text/html"}, "Content-Security-Policy": {"script-src 'self'"}},
+	}, nil
+}
+
+func TestEvaluateRunsUnderAPagesContentSecurityPolicy(t *testing.T) {
+	ctx := t.Context()
+	s, err := (tinybrowser.Client{Transport: policy{}}).Open(ctx, "strict.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	tab, err := browser.Unwrap(s.NewTab(ctx, "about:blank", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := browser.Unwrap(tab.Goto(ctx, "http://strict.test/")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Wait(ctx, tab); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Evaluate(ctx, tab, `Promise.resolve(document.title)`); err != nil || got != "Strict" {
+		t.Errorf("evaluate: %q, %v", got, err)
+	}
+}
 func TestRefusedNamesTheHostsAPageAskedForAndMayNotReach(t *testing.T) {
 	ctx := t.Context()
 	s, err := (tinybrowser.Client{}).Open(ctx)

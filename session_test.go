@@ -132,11 +132,11 @@ func TestContextsIsolateStoredCookies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	first, err := browser.Unwrap(s.NewContext(ctx, nil))
+	first, err := browser.Unwrap(s.NewContext(ctx, nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := browser.Unwrap(s.NewContext(ctx, nil))
+	second, err := browser.Unwrap(s.NewContext(ctx, nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,8 +53,11 @@ func ButtonNames(ctx context.Context, html string) ([]string, error) {
 	}
 	defer session.Close(context.Background())
 
-	tab, err := browser.Unwrap(session.NewTab(ctx, "https://preview.test/", html))
+	tab, err := browser.Unwrap(session.NewTab(ctx, "https://preview.test/", ""))
 	if err != nil {
+		return nil, err
+	}
+	if _, err := browser.Unwrap(tab.Mount(ctx, "https://preview.test/", html)); err != nil {
 		return nil, err
 	}
 	if err := session.Wait(ctx, tab); err != nil {
@@ -144,9 +147,9 @@ A Go program embeds the same server with the `mcpserver` package and supplies th
 
 | If you need to… | Use |
 | --- | --- |
-| Inspect or change a page across calls | `Client.Open`, then `NewTab`. Call `Wait` on that tab after mounting, navigating, or sending input. |
+| Inspect or change a page across calls | `Client.Open`, then `NewTab` with no document and `Mount` or `Goto`. Engine 0.0.17 fails on a `NewTab` given more than about 2 KB of HTML. Call `Wait` on that tab after mounting, navigating, or sending input. |
 | Isolate cookies and storage within one session | `NewContext`, then `Context.OpenTab`. Export or import its storage state when you need to restore it. |
-| Get a script's value, also a Promise's | `Session.Evaluate`. `Tab.Eval` answers at once and gives a Promise as `[object Promise]`. |
+| Get a script's value, also a Promise's | `Session.Evaluate`, the DevTools protocol's `Runtime.evaluate`, which a page's Content Security Policy does not stop. `Tab.Eval` answers at once and gives a Promise as `[object Promise]`. |
 | Press Enter, Tab or an arrow key | `browser.Key("Enter")`. The engine takes a named key as a WebDriver code point and types any other string as text. |
 | Learn why an image or script is missing | `Session.Refused` lists the hosts a page asked for outside the permitted ones. |
 | Read a specific element or form | `QuerySelector`, `NodeState`, and `NodeAttributes`. Use `AxTree` for roles and accessible names. |
@@ -158,7 +161,7 @@ A Go program embeds the same server with the `mcpserver` package and supplies th
 
 **Capture limits.** One-shot calls start fresh tabs, accept up to 16 million pixels, and set a 30-second deadline that callers can shorten. TinyBrowser has its own CSS, font, and JavaScript support. Check a representative page when a particular browser’s rendering matters.
 
-**Related tools.** go-webengine also renders scripted pages in-process. Ogre renders HTML/CSS templates for cards and slides. chromedp drives a separate Chrome process when you need Chrome’s rendering. Upstream TinyBrowser supplies the embedded engine and offers CDP and WebDriver through its native daemon. [go-webengine](https://github.com/go-webengine/engine) · [Ogre](https://ogre.macawls.dev/) · [chromedp](https://github.com/chromedp/chromedp) · [TinyBrowser](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.16)
+**Related tools.** go-webengine also renders scripted pages in-process. Ogre renders HTML/CSS templates for cards and slides. chromedp drives a separate Chrome process when you need Chrome’s rendering. Upstream TinyBrowser supplies the embedded engine and offers CDP and WebDriver through its native daemon. [go-webengine](https://github.com/go-webengine/engine) · [Ogre](https://ogre.macawls.dev/) · [chromedp](https://github.com/chromedp/chromedp) · [TinyBrowser](https://github.com/tinybrowser-dev/tinybrowser/tree/v0.0.17)
 
 ## Development and license
 
@@ -168,4 +171,4 @@ go vet ./...
 go generate ./browser
 ```
 
-The Go bindings are MIT licensed. They are generated from the versioned interface and run the unmodified TinyBrowser 0.0.16 component with wazy. [License](LICENSE) · [Notices](NOTICE) · [Credits](CREDITS.md) · [Component interface](browser/browser.wit) · [Upstream dependency lockfile](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.16/Cargo.lock) · [wazy](https://github.com/samyfodil/wazy)
+The Go bindings are MIT licensed. They are generated from the versioned interface and run the unmodified TinyBrowser 0.0.17 component with wazy. [License](LICENSE) · [Notices](NOTICE) · [Credits](CREDITS.md) · [Component interface](browser/browser.wit) · [Upstream dependency lockfile](https://github.com/tinybrowser-dev/tinybrowser/blob/v0.0.17/Cargo.lock) · [wazy](https://github.com/samyfodil/wazy)

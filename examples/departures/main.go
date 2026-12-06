@@ -36,8 +36,11 @@ func run(ctx context.Context, out string) error {
 		return err
 	}
 	defer session.Close(ctx)
-	tab, err := browser.Unwrap(session.NewTab(ctx, "https://station.test/", board))
+	tab, err := browser.Unwrap(session.NewTab(ctx, "https://station.test/", ""))
 	if err != nil {
+		return err
+	}
+	if _, err := browser.Unwrap(tab.Mount(ctx, "https://station.test/", board)); err != nil {
 		return err
 	}
 	const width, height = 500, 340

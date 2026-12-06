@@ -101,10 +101,7 @@ func (b *Browser) Server() *mcp.Server {
 	const after = " It answers once the page's requests and ready scripts have run, with the page's new snapshot."
 	mcp.AddTool(server, &mcp.Tool{Name: "navigate", Description: "Open an address in the tab." + after + " A snapshot is the page's accessibility tree, each element with a ref the other tools take, and after it the errors the page logged and the hosts it asked for that this browser may not reach."},
 		tool(b, func(ctx context.Context, in navigateInput) (string, error) {
-			if err := b.navigate(ctx, in.URL); err != nil {
-				return "", err
-			}
-			return b.snapshot(ctx, nil)
+			return b.then(ctx, b.navigate(ctx, in.URL))
 		}))
 	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
 		tool(b, func(ctx context.Context, in element) (string, error) {
@@ -195,15 +192,21 @@ func (b *Browser) failed(ctx context.Context, err error) error {
 	return fmt.Errorf("the page crashed the browser, which is closed: navigate to open a page again (%s)", cause)
 }
 
-// then is the page's snapshot once it has finished the work an action that did not fail gave it.
+// then is the page's snapshot once it has finished the work an action that did not fail gave it. A page still
+// working at Wait's limit is shown as far as it got, and says so.
 func (b *Browser) then(ctx context.Context, err error) (string, error) {
 	if err == nil {
 		err = b.session.Wait(ctx, b.tab)
 	}
-	if err != nil {
+	busy := errors.Is(err, tinybrowser.ErrBusy)
+	if err != nil && !busy {
 		return "", err
 	}
-	return b.snapshot(ctx, nil)
+	page, err := b.snapshot(ctx, nil)
+	if err == nil && busy {
+		page += "(The page was still working when this snapshot was taken. wait_for lets it go on.)\n"
+	}
+	return page, err
 }
 
 func (b *Browser) navigate(ctx context.Context, address string) error {
@@ -225,7 +228,8 @@ func (b *Browser) navigate(ctx context.Context, address string) error {
 	if _, err := browser.Unwrap(b.tab.Goto(ctx, address)); err != nil {
 		return err
 	}
-	if err := b.session.Wait(ctx, b.tab); err != nil {
+	// The document itself arrives within the wait's short settling time; what a busy page still does, then waits for.
+	if _, err := b.session.WaitFor(ctx, b.tab, 0); err != nil && !errors.Is(err, tinybrowser.ErrBusy) {
 		return err
 	}
 	res, err := b.tab.LastResponse(ctx)
@@ -354,7 +358,7 @@ func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
 	until := time.Now().Add(time.Duration(seconds) * time.Second)
 	for {
 		idle, err := b.session.WaitFor(ctx, b.tab, 250*time.Millisecond)
-		if err != nil {
+		if err != nil && !errors.Is(err, tinybrowser.ErrBusy) {
 			return err
 		}
 		if in.Text != "" {
