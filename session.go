@@ -25,6 +25,10 @@ type Session struct {
 	host     *pageFetch
 }
 
+// compiled holds the engine's compiled code, which every session of the process shares: compiling it is most of
+// the time and memory of opening one.
+var compiled = wazy.NewCompilationCache()
+
 // Open starts a fresh engine. Without hostnames the session is offline. Each
 // supplied hostname permits HTTP and HTTPS on any port through c.Transport.
 func (c Client) Open(ctx context.Context, hosts ...string) (*Session, error) {
@@ -35,7 +39,7 @@ func (c Client) Open(ctx context.Context, hosts ...string) (*Session, error) {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
-	r := wazy.NewRuntimeWithConfig(ctx, wazy.NewRuntimeConfig().WithMemoryLimitPages(4096))
+	r := wazy.NewRuntimeWithConfig(ctx, wazy.NewRuntimeConfig().WithMemoryLimitPages(4096).WithCompilationCache(compiled))
 	b, err := browser.Instantiate(ctx, r, wasm, browser.Imports{Host: host}, wasip2.With(wasip2.Config{})...)
 	if err != nil {
 		r.Close(context.Background())
