@@ -23,6 +23,8 @@ type Session struct {
 	instance *browser.Browser
 	runtime  wazy.Runtime
 	host     *pageFetch
+
+	evaluations uint64 // Evaluate calls made, each one's number
 }
 
 // Open starts a fresh engine. Without hostnames the session is offline. Each
@@ -48,6 +50,15 @@ func (c Client) Open(ctx context.Context, hosts ...string) (*Session, error) {
 // A nil handler dismisses dialogs. The handler must not reenter the session.
 func (s *Session) SetPromptHandler(handler func(context.Context, uint64, browser.PromptKind, string, *string) (browser.PromptOutcome, error)) {
 	s.host.prompt = handler
+}
+
+// Refused returns the hostnames this session's pages asked for and were refused, because they are not among
+// those the session was opened with, and forgets them. A page whose image or script is missing may name its host
+// here.
+func (s *Session) Refused() []string {
+	refused := s.host.refused
+	s.host.refused = nil
+	return refused
 }
 
 // Close releases all remaining tabs, contexts, and the runtime.

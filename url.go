@@ -48,9 +48,11 @@ func webURL(u *url.URL) bool {
 func (f *pageFetch) exchange(ctx context.Context, data browser.FetchRequest) witgo.Result[browser.FetchResponse, browser.FetchError] {
 	failure := witgo.Err[browser.FetchResponse, browser.FetchError]
 	address, err := url.Parse(data.URL)
-	if err != nil || !webURL(address) || !slices.ContainsFunc(f.hosts, func(host string) bool {
-		return strings.EqualFold(host, address.Hostname())
-	}) {
+	if err != nil || !webURL(address) {
+		return failure(browser.FetchErrorConnect)
+	}
+	if !slices.ContainsFunc(f.hosts, func(host string) bool { return strings.EqualFold(host, address.Hostname()) }) {
+		f.refuse(address.Hostname())
 		return failure(browser.FetchErrorConnect)
 	}
 	ms := uint64(10_000)

@@ -130,11 +130,13 @@ tinybrowser-mcp -hosts example.org
 | Tool | Result |
 | --- | --- |
 | `navigate(url)` | Open an address and return the page's snapshot. |
-| `snapshot(ref)` | Return the snapshot of the page as it is now, or of one element. A snapshot holds at most 1,000 elements and says when it stops short. |
-| `click(ref)`, `type(ref, text, submit)`, `select_option(ref, value)`, `press_key(key)` | Act on the page, let it finish its work, and return the new snapshot, followed by any page errors. |
+| `snapshot(ref or selector)` | Return the snapshot of the page as it is now, or of one element. A snapshot holds at most 1,000 elements and says when it stops short. |
+| `click`, `type(text, submit)`, `select_option(value)`, `press_key(key)` | Act on an element named by its ref or by a CSS selector, let the page finish its work, and return the new snapshot. |
 | `wait_for(text, seconds)` | Wait for content that arrives late, until the page shows the text or has nothing left to do. |
 | `evaluate(expression)` | Run JavaScript in the page and return its value, a Promise's once it resolves. |
 | `screenshot()` | Return the 1280 × 720 viewport as a PNG image. |
+
+After a snapshot come the errors the page logged and the hosts it asked for that the browser may not reach, so a page that looks broken says why.
 
 A Go program embeds the same server with the `mcpserver` package and supplies the `Client`, so the transport and the permitted hostnames stay the caller's policy. Without `-hosts` the browser reaches nothing. [Server package](mcpserver/server.go) · [Tool tests](mcpserver/server_test.go)
 
@@ -144,6 +146,9 @@ A Go program embeds the same server with the `mcpserver` package and supplies th
 | --- | --- |
 | Inspect or change a page across calls | `Client.Open`, then `NewTab`. Call `Wait` on that tab after mounting, navigating, or sending input. |
 | Isolate cookies and storage within one session | `NewContext`, then `Context.OpenTab`. Export or import its storage state when you need to restore it. |
+| Get a script's value, also a Promise's | `Session.Evaluate`. `Tab.Eval` answers at once and gives a Promise as `[object Promise]`. |
+| Press Enter, Tab or an arrow key | `browser.Key("Enter")`. The engine takes a named key as a WebDriver code point and types any other string as text. |
+| Learn why an image or script is missing | `Session.Refused` lists the hosts a page asked for outside the permitted ones. |
 | Read a specific element or form | `QuerySelector`, `NodeState`, and `NodeAttributes`. Use `AxTree` for roles and accessible names. |
 | Let an agent drive a tab over MCP | `tinybrowser-mcp`, or `mcpserver.New` in a Go program. |
 | Render a self-contained HTML string once | `RenderHTML`. Inline CSS, JavaScript, and images. External requests and sibling files are unavailable in this mode. |

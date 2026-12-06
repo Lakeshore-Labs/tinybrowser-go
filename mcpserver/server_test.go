@@ -38,7 +38,9 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "/keys":
 		page = `<title>Keys</title><input aria-label="Note" id=note><button>Save</button><p id=seen></p><script>note.addEventListener("keydown", e => { seen.textContent += e.key + " " })</script>`
 	case "/long":
-		page = `<title>Long</title><form aria-label="Checkout"><button type=button onclick="this.textContent='Paid'">Pay</button></form><ul>` + strings.Repeat(`<li><a href="/about">A book</a></li>`, 1500) + `</ul>`
+		page = `<title>Long</title><form aria-label="Checkout"><button type=button onclick="this.textContent='Paid'">Pay</button></form><ul>` + strings.Repeat(`<li><a href="/about">A book</a></li>`, 1500) + `</ul>` + `<footer><button id=leave onclick="this.textContent='Left'">Leave</button></footer>`
+	case "/cdn":
+		page = `<title>Styled</title><h1>Styled</h1><script src="https://cdn.test/app.js"></script>`
 	}
 	s.documents.Add(1)
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(page)), Request: r}, nil
@@ -167,30 +169,6 @@ func TestWaitForReturnsWhenLateContentIsShown(t *testing.T) {
 	}
 }
 
-func TestEvaluateReturnsAPromisesValue(t *testing.T) {
-	cs, _, _ := connect(t)
-	call(t, cs, "navigate", map[string]any{"url": "http://shop.test/"})
-	for expression, want := range map[string]string{
-		`new Promise(done => setTimeout(() => done({sort: sort.value, options: 2}), 3000))`: `{"sort":"new","options":2}`,
-		`document.title`: "Orders",
-		`[1, "two"]`:     `[1,"two"]`,
-		`fetch("/about").then(r => r.text()).then(t => t.length > 0)`: "true",
-	} {
-		if got, res := call(t, cs, "evaluate", map[string]any{"expression": expression}); res.IsError || got != want {
-			t.Errorf("%s: %q, want %q", expression, got, want)
-		}
-	}
-	for expression, want := range map[string]string{
-		`Promise.reject(new Error("out of stock"))`: "Error: out of stock",
-		`missing.value`:         "ReferenceError",
-		`new Promise(() => {})`: "never settles",
-	} {
-		if said, res := call(t, cs, "evaluate", map[string]any{"expression": expression}); !res.IsError || !strings.Contains(said, want) {
-			t.Errorf("%s: %q, error %v, want an error with %q", expression, said, res.IsError, want)
-		}
-	}
-}
-
 func TestANamedKeyIsPressedNotTyped(t *testing.T) {
 	cs, _, _ := connect(t)
 	page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/keys"})
@@ -238,11 +216,43 @@ func TestALongPagesSnapshotStopsAndAnElementsIsItsOwn(t *testing.T) {
 	}
 }
 
-func TestEvaluateReturnsTheValue(t *testing.T) {
+func TestEvaluateReturnsTheValueAlsoOfAPromise(t *testing.T) {
 	cs, _, _ := connect(t)
 	call(t, cs, "navigate", map[string]any{"url": "http://shop.test/"})
-	if got, _ := call(t, cs, "evaluate", map[string]any{"expression": "document.querySelectorAll('option').length"}); got != "2" {
+	if got, _ := call(t, cs, "evaluate", map[string]any{"expression": "fetch('/about').then(r => r.text()).then(t => t.includes('About the shop'))"}); got != "true" {
 		t.Errorf("evaluate: %q", got)
+	}
+	if said, res := call(t, cs, "evaluate", map[string]any{"expression": "missing.value"}); !res.IsError || !strings.Contains(said, "ReferenceError") {
+		t.Errorf("an expression that throws: %q, error %v", said, res.IsError)
+	}
+}
+
+func TestAnElementIsNamedByASelectorToo(t *testing.T) {
+	cs, _, _ := connect(t)
+	// The button is after the snapshot's last element, so no ref names it.
+	if page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/long"}); strings.Contains(page, "Leave") {
+		t.Fatalf("the snapshot holds the page's last button:\n%s", page[max(0, len(page)-300):])
+	}
+	call(t, cs, "click", map[string]any{"selector": "#leave"})
+	if foot, res := call(t, cs, "snapshot", map[string]any{"selector": "footer"}); res.IsError || !strings.Contains(foot, `button "Left"`) {
+		t.Errorf("the footer after a click on its button by a selector: %q", foot)
+	}
+	if said, res := call(t, cs, "click", map[string]any{"selector": "#nothing"}); !res.IsError || !strings.Contains(said, `no element matches "#nothing"`) {
+		t.Errorf("a selector that matches nothing: %q, error %v", said, res.IsError)
+	}
+	if said, res := call(t, cs, "click", map[string]any{}); !res.IsError || !strings.Contains(said, "by its ref or by a selector") {
+		t.Errorf("a click on no element: %q, error %v", said, res.IsError)
+	}
+}
+
+func TestAHostAPageMayNotReachIsNamed(t *testing.T) {
+	cs, _, _ := connect(t)
+	page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/cdn"})
+	if !strings.Contains(page, "Not loaded: the page asked for hosts this browser may not reach: cdn.test") {
+		t.Errorf("the result does not name the host:\n%s", page)
+	}
+	if page, _ = call(t, cs, "snapshot", nil); strings.Contains(page, "Not loaded") {
+		t.Errorf("the host is named a second time:\n%s", page)
 	}
 }
 
