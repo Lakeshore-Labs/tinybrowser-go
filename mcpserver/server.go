@@ -22,8 +22,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The viewport of the tab, and so of a screenshot.
-const width, height = 1280, 720
+// Width and Height are the viewport of the tab, and so of a screenshot.
+const Width, Height = 1280, 720
 
 const (
 	// scriptMillis bounds the script a tool runs in the page.
@@ -99,11 +99,13 @@ type (
 func (b *Browser) Server() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "tinybrowser"}, nil)
 	const after = " It answers once the page's requests and ready scripts have run, with the page's new snapshot."
+	// A host that asks a person before an agent's call need not ask for one that only reads the page.
+	reads := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(server, &mcp.Tool{Name: "navigate", Description: "Open an address in the tab." + after + " A snapshot is the page's accessibility tree, each element with a ref the other tools take, and after it the errors the page logged and the hosts it asked for that this browser may not reach."},
 		tool(b, func(ctx context.Context, in navigateInput) (string, error) {
 			return b.then(ctx, b.navigate(ctx, in.URL))
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
+	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Annotations: reads, Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
 		tool(b, func(ctx context.Context, in element) (string, error) {
 			if in == (element{}) {
 				return b.snapshot(ctx, nil)
@@ -133,32 +135,49 @@ func (b *Browser) Server() *mcp.Server {
 		tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
 			return b.session.Evaluate(ctx, b.tab, in.Expression)
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", width, height)},
+	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Annotations: reads, Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", Width, Height)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if b.session == nil {
-				return nil, nil, errNoPage
-			}
-			data, err := browser.Unwrap(b.tab.Screenshot(ctx, browser.ScreenshotRequest{Width: width, Height: height, Format: browser.ScreenshotFormatPng()}))
+			var data []byte
+			err := b.Tab(ctx, func(ctx context.Context, _ *tinybrowser.Session, tab browser.Tab) (err error) {
+				data, err = browser.Unwrap(tab.Screenshot(ctx, browser.ScreenshotRequest{Width: Width, Height: Height, Format: browser.ScreenshotFormatPng()}))
+				return err
+			})
 			if err != nil {
-				return nil, nil, b.failed(ctx, err)
+				return nil, nil, err
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: data, MIMEType: "image/png"}}}, nil, nil
 		})
 	return server
 }
 
-var errNoPage = errors.New("no page is open: call navigate first")
+// ErrNoPage is the error of a call that needs a page while none is open.
+var ErrNoPage = errors.New("no page is open: call navigate first")
+
+// Tab runs do on the open tab while no tool does, for what the tools do not offer: a person's own input into the
+// page the agent drives, or a view of it. The engine does not run again after a call of it is cut short, so do,
+// like every tool, outlives its caller's cancellation.
+func (b *Browser) Tab(ctx context.Context, do func(context.Context, *tinybrowser.Session, browser.Tab) error) error {
+	ctx = context.WithoutCancel(ctx)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.session == nil {
+		return ErrNoPage
+	}
+	if err := do(ctx, b.session, b.tab); err != nil {
+		return b.failed(ctx, err)
+	}
+	return nil
+}
 
 // tool is a tool whose answer is the text do returns, followed by the errors the page has logged since the last
 // answer, so the first lines are always the tool's own.
 func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.ToolHandlerFor[In, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		ctx = context.WithoutCancel(ctx) // as Tab says
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if _, opens := any(in).(navigateInput); !opens && b.session == nil {
-			return nil, nil, errNoPage
+			return nil, nil, ErrNoPage
 		}
 		text, err := do(ctx, in)
 		if err != nil {
@@ -182,12 +201,12 @@ func (b *Browser) failed(ctx context.Context, err error) error {
 	if b.session == nil {
 		return err
 	}
-	if _, dead := b.tab.IsClosed(ctx); dead == nil || ctx.Err() != nil {
+	if _, dead := b.tab.IsClosed(ctx); dead == nil {
 		return err
 	}
 	session := b.session
 	b.session, b.refs, b.logged = nil, nil, nil
-	_ = session.Close(context.WithoutCancel(ctx))
+	_ = session.Close(ctx)
 	cause, _, _ := strings.Cut(err.Error(), "\n")
 	return fmt.Errorf("the page crashed the browser, which is closed: navigate to open a page again (%s)", cause)
 }
@@ -211,17 +230,16 @@ func (b *Browser) then(ctx context.Context, err error) (string, error) {
 
 func (b *Browser) navigate(ctx context.Context, address string) error {
 	if b.session == nil {
-		// The engine outlives the call that starts it.
-		session, err := b.client.Open(context.WithoutCancel(ctx), b.hosts...)
+		session, err := b.client.Open(ctx, b.hosts...)
 		if err != nil {
 			return err
 		}
 		tab, err := browser.Unwrap(session.NewTab(ctx, "about:blank", ""))
 		if err == nil {
-			_, err = browser.Unwrap(tab.SetViewport(ctx, width, height))
+			_, err = browser.Unwrap(tab.SetViewport(ctx, Width, Height))
 		}
 		if err != nil {
-			return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+			return errors.Join(err, session.Close(ctx))
 		}
 		b.session, b.tab = session, tab
 	}
