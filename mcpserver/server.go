@@ -1,6 +1,7 @@
 // Package mcpserver serves one TinyBrowser tab as Model Context Protocol tools, so an agent can open a page, read
 // it as an accessibility snapshot, act on the controls the snapshot names, and capture what the tab shows. The tab
-// and its page state stay alive between calls.
+// and its page state stay alive between calls. A call that has begun finishes even if its caller cancels it, within
+// the engine's own limits, about a minute at most: the engine does not run again once a call of it is cut short.
 //
 // The tools follow the snapshot-and-reference pattern of Playwright's MCP server: every result that changes the
 // page ends with a fresh snapshot, and each control in it carries a ref an action takes.
@@ -22,8 +23,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Width and Height are the viewport of the tab, and so of a screenshot.
-const Width, Height = 1280, 720
+// The viewport of the tab, and so of a screenshot.
+const width, height = 1280, 720
 
 const (
 	// scriptMillis bounds the script a tool runs in the page.
@@ -135,49 +136,50 @@ func (b *Browser) Server() *mcp.Server {
 		tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
 			return b.session.Evaluate(ctx, b.tab, in.Expression)
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Annotations: reads, Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", Width, Height)},
+	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Annotations: reads, Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", width, height)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
-			var data []byte
-			err := b.Tab(ctx, func(ctx context.Context, _ *tinybrowser.Session, tab browser.Tab) (err error) {
-				data, err = browser.Unwrap(tab.Screenshot(ctx, browser.ScreenshotRequest{Width: Width, Height: Height, Format: browser.ScreenshotFormatPng()}))
-				return err
-			})
+			ctx, err := b.held(ctx)
 			if err != nil {
 				return nil, nil, err
+			}
+			defer b.mu.Unlock()
+			if b.session == nil {
+				return nil, nil, errNoPage
+			}
+			data, err := browser.Unwrap(b.tab.Screenshot(ctx, browser.ScreenshotRequest{Width: width, Height: height, Format: browser.ScreenshotFormatPng()}))
+			if err != nil {
+				return nil, nil, b.failed(ctx, err)
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: data, MIMEType: "image/png"}}}, nil, nil
 		})
 	return server
 }
 
-// ErrNoPage is the error of a call that needs a page while none is open.
-var ErrNoPage = errors.New("no page is open: call navigate first")
+var errNoPage = errors.New("no page is open: call navigate first")
 
-// Tab runs do on the open tab while no tool does, for what the tools do not offer: a person's own input into the
-// page the agent drives, or a view of it. The engine does not run again after a call of it is cut short, so do,
-// like every tool, outlives its caller's cancellation.
-func (b *Browser) Tab(ctx context.Context, do func(context.Context, *tinybrowser.Session, browser.Tab) error) error {
-	ctx = context.WithoutCancel(ctx)
+// held takes the tab for one call, which unlocks it. The engine does not run again after a call of it is cut
+// short, so a call that has the tab runs on the context returned, which outlives its caller's cancellation; a call
+// cancelled while it waited for the tab does nothing.
+func (b *Browser) held(ctx context.Context) (context.Context, error) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.session == nil {
-		return ErrNoPage
+	if err := ctx.Err(); err != nil {
+		b.mu.Unlock()
+		return nil, err
 	}
-	if err := do(ctx, b.session, b.tab); err != nil {
-		return b.failed(ctx, err)
-	}
-	return nil
+	return context.WithoutCancel(ctx), nil
 }
 
 // tool is a tool whose answer is the text do returns, followed by the errors the page has logged since the last
 // answer, so the first lines are always the tool's own.
 func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.ToolHandlerFor[In, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-		ctx = context.WithoutCancel(ctx) // as Tab says
-		b.mu.Lock()
+		ctx, err := b.held(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
 		defer b.mu.Unlock()
 		if _, opens := any(in).(navigateInput); !opens && b.session == nil {
-			return nil, nil, ErrNoPage
+			return nil, nil, errNoPage
 		}
 		text, err := do(ctx, in)
 		if err != nil {
@@ -236,7 +238,7 @@ func (b *Browser) navigate(ctx context.Context, address string) error {
 		}
 		tab, err := browser.Unwrap(session.NewTab(ctx, "about:blank", ""))
 		if err == nil {
-			_, err = browser.Unwrap(tab.SetViewport(ctx, Width, Height))
+			_, err = browser.Unwrap(tab.SetViewport(ctx, width, height))
 		}
 		if err != nil {
 			return errors.Join(err, session.Close(ctx))

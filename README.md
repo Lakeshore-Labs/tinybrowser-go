@@ -141,7 +141,7 @@ tinybrowser-mcp -hosts example.org
 
 After a snapshot come the errors the page logged and the hosts it asked for that the browser may not reach, so a page that looks broken says why.
 
-A Go program embeds the same server with the `mcpserver` package and supplies the `Client`, so the transport and the permitted hostnames stay the caller's policy. Without `-hosts` the browser reaches nothing. [Server package](mcpserver/server.go) · [Tool tests](mcpserver/server_test.go)
+A Go program embeds the same server with the `mcpserver` package and supplies the `Client`, so the transport and the permitted hostnames stay the caller's policy. Without `-hosts` the browser reaches nothing. A call that has begun finishes even if its caller cancels it, within the engine's own limits (about a minute at most), because the engine does not run again once a call of it is cut short. [Server package](mcpserver/server.go) · [Tool tests](mcpserver/server_test.go)
 
 ## Choose the right entry point
 
