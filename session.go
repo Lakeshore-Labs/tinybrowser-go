@@ -23,8 +23,6 @@ type Session struct {
 	instance *browser.Browser
 	runtime  wazy.Runtime
 	host     *pageFetch
-
-	evaluations uint64 // Evaluate calls made, each one's number
 }
 
 // Open starts a fresh engine. Without hostnames the session is offline. Each
@@ -68,11 +66,15 @@ func (s *Session) Close(ctx context.Context) error {
 
 // Wait advances a tab from this session, completing its network requests and
 // running ready page tasks. It returns when the tab is idle or only future
-// timers remain after a short settling period. The deadline is at most 30s.
+// timers remain after a short settling period. A page still working after 30s
+// is [ErrBusy]: the tab is as far as it got, and another Wait takes it further.
 func (s *Session) Wait(ctx context.Context, tab browser.Tab) error {
 	_, err := s.wait(ctx, tab, 2*time.Second)
 	return err
 }
+
+// ErrBusy is Wait's error for a page that was still working at its limit.
+var ErrBusy = errors.New("TinyBrowser: the page is still working after 30s")
 
 // WaitFor advances a tab as Wait does, for as long as settle while the page
 // still has timers to run. It reports whether the tab went idle: an idle page
@@ -85,8 +87,9 @@ func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duratio
 	if !s.Owns(tab) {
 		return false, errors.New("TinyBrowser: tab belongs to a different session")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// The limit is checked between the engine's turns, each of which the engine bounds itself. A deadline on the
+	// context would end a turn part way, and the engine does not run again after that.
+	busy := time.Now().Add(30 * time.Second)
 	owner, err := tab.Owner(ctx)
 	if err != nil {
 		return false, err
@@ -95,6 +98,9 @@ func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duratio
 	for {
 		if err := ctx.Err(); err != nil {
 			return false, err
+		}
+		if time.Now().After(busy) {
+			return false, ErrBusy
 		}
 		if i := s.host.next(owner); i >= 0 {
 			req := s.host.pending[i]

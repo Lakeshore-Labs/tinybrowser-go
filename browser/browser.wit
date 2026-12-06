@@ -6,7 +6,7 @@
 /// for one hop and reports what came back. It must not add policy of its own,
 /// because every rule it would re-apply was already applied to the request it
 /// receives.
-package tinybrowser:browser@0.8.0;
+package tinybrowser:browser@0.9.0;
 
 interface types {
     /// One header field, name and value verbatim.
@@ -511,13 +511,18 @@ interface engine {
     }
 
     /// One isolated browser context owning its own cookie jar, HTTP cache,
-    /// `localStorage`, and `IndexedDB`.
+    /// `localStorage`, `IndexedDB`, and time zone.
     resource context {
         /// Creates a fresh isolated browser context.
         ///
         /// `user-agent` accepts `"tinybrowser"` (default), `"chrome"`, or any
         /// custom User-Agent string (matching the CLI `--user-agent` flag).
-        constructor(user-agent: option<string>) -> result<context, string>;
+        ///
+        /// `time-zone` is an IANA time zone name such as `"Asia/Jakarta"` that
+        /// backs `Date` and `Intl.DateTimeFormat` in every tab of the context;
+        /// `none` uses the host zone. WASI libc has no time zone database, so a
+        /// host that wants the host's zone must pass its name.
+        constructor(user-agent: option<string>, time-zone: option<string>) -> result<context, string>;
         /// Returns this context's default `User-Agent` header value.
         user-agent: func() -> string;
         /// Opens a new tab bound to this context and mounts `html` at `url`.
@@ -736,6 +741,82 @@ interface engine {
     /// database used by every tab, including tabs already open. Returns the
     /// number of registered families (0 if the bytes did not parse).
     register-font: func(data: list<u8>) -> u32;
+
+    /// Advances every tab one turn: runs ready tasks until the script budget,
+    /// then returns milliseconds until the next timer.
+    ///
+    /// Zero means ready work is still queued and the host steps again
+    /// immediately. `none` means nothing is runnable and no timer is armed.
+    step: func() -> option<u64>;
+
+    /// Returns the CDP `/json/version` payload for `ws-host` as JSON text.
+    cdp-version: func(ws-host: string) -> string;
+
+    /// Returns the CDP `/json/list` payload for `ws-host` as JSON text.
+    cdp-list: func(ws-host: string) -> string;
+
+    /// Returns the CDP `/json/protocol` payload as JSON text.
+    cdp-protocol: func() -> string;
+
+    /// One CDP WebSocket connection, backed by `crates/cdp::core`.
+    resource cdp-session {
+        /// Opens a connection for the browser target, or for `target-tab`.
+        constructor(target-tab: option<u64>) -> result<cdp-session, string>;
+        /// Handles one CDP WebSocket text message.
+        handle-message: func(text: string) -> result<_, string>;
+        /// Drains the CDP messages produced by this connection.
+        take-outbound: func() -> list<string>;
+        /// Milliseconds until the next timer, or `none` when idle.
+        next-deadline: func() -> option<u64>;
+        /// Advances this connection one turn and returns the next delay.
+        step: func() -> option<u64>;
+    }
+
+    /// An HTTP reply produced by a WebDriver Classic command.
+    record webdriver-http-reply {
+        status: u16,
+        body: string,
+    }
+
+    /// A Classic command answer: immediate, or a pending request id whose
+    /// `http` outbound message arrives from `step`.
+    variant webdriver-classic-result {
+        immediate(webdriver-http-reply),
+        pending(u64),
+    }
+
+    /// One WebDriver outbound message for the host to deliver.
+    variant webdriver-outbound {
+        http(tuple<u64, u16, string>),
+        bidi(tuple<u64, string>),
+        bidi-close(u64),
+    }
+
+    /// One WebDriver core, backed by `crates/webdriver::core`.
+    resource webdriver-core {
+        /// Creates the core. `ws-base-url` is the advertised base URL for
+        /// session WebSocket endpoints, absent when the host has none.
+        constructor(ws-base-url: option<string>) -> result<webdriver-core, string>;
+        /// Dispatches one WebDriver Classic request.
+        handle-classic: func(method: string, path: string, body: string) -> webdriver-classic-result;
+        /// Whether `session-id` names an open Classic session.
+        has-session: func(session-id: string) -> bool;
+        /// Opens a WebDriver BiDi connection for `session-id`, or a
+        /// standalone connection when absent.
+        open-bidi: func(session-id: option<string>) -> result<u64, string>;
+        /// Closes the BiDi connection `conn-id`.
+        close-bidi: func(conn-id: u64);
+        /// Handles one BiDi WebSocket text message on `conn-id`.
+        handle-bidi: func(conn-id: u64, text: string) -> result<_, string>;
+        /// Drains the outbound HTTP and BiDi messages produced by the core.
+        take-outbound: func() -> list<webdriver-outbound>;
+        /// Whether the core asked the host to stop serving.
+        shutdown-requested: func() -> bool;
+        /// Milliseconds until the next timer, or `none` when idle.
+        next-deadline: func() -> option<u64>;
+        /// Advances this core one turn and returns the next delay.
+        step: func() -> option<u64>;
+    }
 
     /// Delivers one exchange's outcome, returning whether it was expected.
     ///

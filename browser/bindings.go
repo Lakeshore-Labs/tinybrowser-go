@@ -14,11 +14,13 @@ import (
 
 // The tags the bindings mint resource handles under.
 const (
-	tagContext uint32 = 0xddebc300
-	tagTab     uint32 = 0xddebc301
+	tagContext       uint32 = 0x9cc94400
+	tagTab           uint32 = 0x9cc94401
+	tagCdpSession    uint32 = 0x9cc94402
+	tagWebdriverCore uint32 = 0x9cc94403
 )
 
-// Context is a handle to the WIT resource tinybrowser:browser/engine@0.8.0.context, which the component
+// Context is a handle to the WIT resource tinybrowser:browser/engine@0.9.0.context, which the component
 // implements. Drop it when done with it.
 type Context struct {
 	inst   *component.Instance
@@ -30,7 +32,7 @@ func (x Context) Handle() uint32 { return x.handle }
 
 // Drop drops the handle, running the component's destructor for it.
 func (x Context) Drop(ctx context.Context) error {
-	return x.inst.DropResource(ctx, "tinybrowser:browser/engine@0.8.0", "context", x.handle)
+	return x.inst.DropResource(ctx, "tinybrowser:browser/engine@0.9.0", "context", x.handle)
 }
 
 func liftContext(h *witgo.Handles, v component.Value, _ bool) (Context, error) {
@@ -40,7 +42,7 @@ func liftContext(h *witgo.Handles, v component.Value, _ bool) (Context, error) {
 
 func lowerContext(_ *witgo.Handles, x Context, _ bool) component.Value { return x.handle }
 
-// Tab is a handle to the WIT resource tinybrowser:browser/engine@0.8.0.tab, which the component
+// Tab is a handle to the WIT resource tinybrowser:browser/engine@0.9.0.tab, which the component
 // implements. Drop it when done with it.
 type Tab struct {
 	inst   *component.Instance
@@ -52,7 +54,7 @@ func (x Tab) Handle() uint32 { return x.handle }
 
 // Drop drops the handle, running the component's destructor for it.
 func (x Tab) Drop(ctx context.Context) error {
-	return x.inst.DropResource(ctx, "tinybrowser:browser/engine@0.8.0", "tab", x.handle)
+	return x.inst.DropResource(ctx, "tinybrowser:browser/engine@0.9.0", "tab", x.handle)
 }
 
 func liftTab(h *witgo.Handles, v component.Value, _ bool) (Tab, error) {
@@ -61,6 +63,50 @@ func liftTab(h *witgo.Handles, v component.Value, _ bool) (Tab, error) {
 }
 
 func lowerTab(_ *witgo.Handles, x Tab, _ bool) component.Value { return x.handle }
+
+// CdpSession is a handle to the WIT resource tinybrowser:browser/engine@0.9.0.cdp-session, which the component
+// implements. Drop it when done with it.
+type CdpSession struct {
+	inst   *component.Instance
+	handle uint32
+}
+
+// Handle is the handle's index in the instance's table.
+func (x CdpSession) Handle() uint32 { return x.handle }
+
+// Drop drops the handle, running the component's destructor for it.
+func (x CdpSession) Drop(ctx context.Context) error {
+	return x.inst.DropResource(ctx, "tinybrowser:browser/engine@0.9.0", "cdp-session", x.handle)
+}
+
+func liftCdpSession(h *witgo.Handles, v component.Value, _ bool) (CdpSession, error) {
+	x, err := witgo.U32(v)
+	return CdpSession{inst: h.Inst, handle: x}, err
+}
+
+func lowerCdpSession(_ *witgo.Handles, x CdpSession, _ bool) component.Value { return x.handle }
+
+// WebdriverCore is a handle to the WIT resource tinybrowser:browser/engine@0.9.0.webdriver-core, which the component
+// implements. Drop it when done with it.
+type WebdriverCore struct {
+	inst   *component.Instance
+	handle uint32
+}
+
+// Handle is the handle's index in the instance's table.
+func (x WebdriverCore) Handle() uint32 { return x.handle }
+
+// Drop drops the handle, running the component's destructor for it.
+func (x WebdriverCore) Drop(ctx context.Context) error {
+	return x.inst.DropResource(ctx, "tinybrowser:browser/engine@0.9.0", "webdriver-core", x.handle)
+}
+
+func liftWebdriverCore(h *witgo.Handles, v component.Value, _ bool) (WebdriverCore, error) {
+	x, err := witgo.U32(v)
+	return WebdriverCore{inst: h.Inst, handle: x}, err
+}
+
+func lowerWebdriverCore(_ *witgo.Handles, x WebdriverCore, _ bool) component.Value { return x.handle }
 
 // Header is the WIT record header.
 type Header struct {
@@ -847,6 +893,96 @@ type TabState struct {
 	History        []HistoryEntry
 	HistoryIndex   uint32
 	SessionStorage []OriginStorage
+}
+
+// WebdriverHTTPReply is the WIT record webdriver-http-reply.
+type WebdriverHTTPReply struct {
+	Status uint16
+	Body   string
+}
+
+// WebdriverClassicResult is the WIT variant webdriver-classic-result: Case says which case it holds.
+type WebdriverClassicResult struct {
+	Case    WebdriverClassicResultCase
+	payload any
+}
+
+// WebdriverClassicResultCase is a case of WebdriverClassicResult.
+type WebdriverClassicResultCase uint32
+
+const (
+	WebdriverClassicResultCaseImmediate WebdriverClassicResultCase = 0
+	WebdriverClassicResultCasePending   WebdriverClassicResultCase = 1
+)
+
+// WebdriverClassicResultImmediate is the immediate case of WebdriverClassicResult, holding v.
+func WebdriverClassicResultImmediate(v WebdriverHTTPReply) WebdriverClassicResult {
+	return WebdriverClassicResult{Case: WebdriverClassicResultCaseImmediate, payload: v}
+}
+
+// Immediate is the immediate case's payload, and whether x holds that case.
+func (x WebdriverClassicResult) Immediate() (WebdriverHTTPReply, bool) {
+	v, ok := x.payload.(WebdriverHTTPReply)
+	return v, ok && x.Case == WebdriverClassicResultCaseImmediate
+}
+
+// WebdriverClassicResultPending is the pending case of WebdriverClassicResult, holding v.
+func WebdriverClassicResultPending(v uint64) WebdriverClassicResult {
+	return WebdriverClassicResult{Case: WebdriverClassicResultCasePending, payload: v}
+}
+
+// Pending is the pending case's payload, and whether x holds that case.
+func (x WebdriverClassicResult) Pending() (uint64, bool) {
+	v, ok := x.payload.(uint64)
+	return v, ok && x.Case == WebdriverClassicResultCasePending
+}
+
+// WebdriverOutbound is the WIT variant webdriver-outbound: Case says which case it holds.
+type WebdriverOutbound struct {
+	Case    WebdriverOutboundCase
+	payload any
+}
+
+// WebdriverOutboundCase is a case of WebdriverOutbound.
+type WebdriverOutboundCase uint32
+
+const (
+	WebdriverOutboundCaseHTTP      WebdriverOutboundCase = 0
+	WebdriverOutboundCaseBidi      WebdriverOutboundCase = 1
+	WebdriverOutboundCaseBidiClose WebdriverOutboundCase = 2
+)
+
+// WebdriverOutboundHTTP is the http case of WebdriverOutbound, holding v.
+func WebdriverOutboundHTTP(v witgo.Tuple3[uint64, uint16, string]) WebdriverOutbound {
+	return WebdriverOutbound{Case: WebdriverOutboundCaseHTTP, payload: v}
+}
+
+// HTTP is the http case's payload, and whether x holds that case.
+func (x WebdriverOutbound) HTTP() (witgo.Tuple3[uint64, uint16, string], bool) {
+	v, ok := x.payload.(witgo.Tuple3[uint64, uint16, string])
+	return v, ok && x.Case == WebdriverOutboundCaseHTTP
+}
+
+// WebdriverOutboundBidi is the bidi case of WebdriverOutbound, holding v.
+func WebdriverOutboundBidi(v witgo.Tuple2[uint64, string]) WebdriverOutbound {
+	return WebdriverOutbound{Case: WebdriverOutboundCaseBidi, payload: v}
+}
+
+// Bidi is the bidi case's payload, and whether x holds that case.
+func (x WebdriverOutbound) Bidi() (witgo.Tuple2[uint64, string], bool) {
+	v, ok := x.payload.(witgo.Tuple2[uint64, string])
+	return v, ok && x.Case == WebdriverOutboundCaseBidi
+}
+
+// WebdriverOutboundBidiClose is the bidi-close case of WebdriverOutbound, holding v.
+func WebdriverOutboundBidiClose(v uint64) WebdriverOutbound {
+	return WebdriverOutbound{Case: WebdriverOutboundCaseBidiClose, payload: v}
+}
+
+// BidiClose is the bidi-close case's payload, and whether x holds that case.
+func (x WebdriverOutbound) BidiClose() (uint64, bool) {
+	v, ok := x.payload.(uint64)
+	return v, ok && x.Case == WebdriverOutboundCaseBidiClose
 }
 
 // FetchResponse is the WIT record fetch-response.
@@ -2089,6 +2225,112 @@ func lowerTabState(h *witgo.Handles, x TabState) component.Value {
 	return []component.Value{x.URL, lowerT49(h, x.History), x.HistoryIndex, lowerT10(h, x.SessionStorage)}
 }
 
+func liftWebdriverHTTPReply(h *witgo.Handles, v component.Value) (WebdriverHTTPReply, error) {
+	var out WebdriverHTTPReply
+	vs, err := witgo.Values(v, 2, "webdriver-http-reply")
+	if err != nil {
+		return out, err
+	}
+	if out.Status, err = witgo.U16(vs[0]); err != nil {
+		return out, err
+	}
+	if out.Body, err = witgo.String(vs[1]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func lowerWebdriverHTTPReply(h *witgo.Handles, x WebdriverHTTPReply) component.Value {
+	return []component.Value{uint32(x.Status), x.Body}
+}
+
+func liftWebdriverClassicResult(h *witgo.Handles, v component.Value) (WebdriverClassicResult, error) {
+	var out WebdriverClassicResult
+	vv, err := witgo.Variant(v, "webdriver-classic-result")
+	if err != nil {
+		return out, err
+	}
+	if vv.Disc >= 2 {
+		return out, fmt.Errorf("%s: case %d", "webdriver-classic-result", vv.Disc)
+	}
+	out.Case = WebdriverClassicResultCase(vv.Disc)
+	switch vv.Disc {
+	case 0:
+		p, err := liftWebdriverHTTPReply(h, vv.Payload)
+		if err != nil {
+			return out, err
+		}
+		out.payload = p
+	case 1:
+		p, err := witgo.U64(vv.Payload)
+		if err != nil {
+			return out, err
+		}
+		out.payload = p
+	}
+	return out, nil
+}
+
+func lowerWebdriverClassicResult(h *witgo.Handles, x WebdriverClassicResult) component.Value {
+	switch x.Case {
+	case 0:
+		p, _ := x.payload.(WebdriverHTTPReply)
+		return component.VariantValue{Disc: 0, Payload: lowerWebdriverHTTPReply(h, p)}
+	case 1:
+		p, _ := x.payload.(uint64)
+		return component.VariantValue{Disc: 1, Payload: p}
+	}
+	return component.VariantValue{Disc: uint32(x.Case)}
+}
+
+func liftWebdriverOutbound(h *witgo.Handles, v component.Value) (WebdriverOutbound, error) {
+	var out WebdriverOutbound
+	vv, err := witgo.Variant(v, "webdriver-outbound")
+	if err != nil {
+		return out, err
+	}
+	if vv.Disc >= 3 {
+		return out, fmt.Errorf("%s: case %d", "webdriver-outbound", vv.Disc)
+	}
+	out.Case = WebdriverOutboundCase(vv.Disc)
+	switch vv.Disc {
+	case 0:
+		p, err := liftT53(h, vv.Payload)
+		if err != nil {
+			return out, err
+		}
+		out.payload = p
+	case 1:
+		p, err := liftT54(h, vv.Payload)
+		if err != nil {
+			return out, err
+		}
+		out.payload = p
+	case 2:
+		p, err := witgo.U64(vv.Payload)
+		if err != nil {
+			return out, err
+		}
+		out.payload = p
+	}
+	return out, nil
+}
+
+func lowerWebdriverOutbound(h *witgo.Handles, x WebdriverOutbound) component.Value {
+	switch x.Case {
+	case 0:
+		p, _ := x.payload.(witgo.Tuple3[uint64, uint16, string])
+		return component.VariantValue{Disc: 0, Payload: lowerT53(h, p)}
+	case 1:
+		p, _ := x.payload.(witgo.Tuple2[uint64, string])
+		return component.VariantValue{Disc: 1, Payload: lowerT54(h, p)}
+	case 2:
+		p, _ := x.payload.(uint64)
+		return component.VariantValue{Disc: 2, Payload: p}
+	}
+	return component.VariantValue{Disc: uint32(x.Case)}
+}
+
 func liftFetchResponse(h *witgo.Handles, v component.Value) (FetchResponse, error) {
 	var out FetchResponse
 	vs, err := witgo.Values(v, 4, "fetch-response")
@@ -3196,7 +3438,116 @@ func lowerT50(h *witgo.Handles, x witgo.Result[TabState, string]) component.Valu
 	return component.ResultValue{Payload: lowerTabState(h, x.Ok)}
 }
 
-func liftT51(h *witgo.Handles, v component.Value) (witgo.Result[FetchResponse, FetchError], error) {
+func liftT51(h *witgo.Handles, v component.Value) (witgo.Result[CdpSession, string], error) {
+	var out witgo.Result[CdpSession, string]
+	r, err := witgo.ResultValue(v, "result<cdp-session, string>")
+	if err != nil {
+		return out, err
+	}
+	out.IsErr = r.IsErr
+	if !r.IsErr {
+		out.Ok, err = liftCdpSession(h, r.Payload, true)
+	}
+	if r.IsErr {
+		out.Err, err = witgo.String(r.Payload)
+	}
+	return out, err
+}
+
+func lowerT51(h *witgo.Handles, x witgo.Result[CdpSession, string]) component.Value {
+	if x.IsErr {
+		return component.ResultValue{IsErr: true, Payload: x.Err}
+	}
+	return component.ResultValue{Payload: lowerCdpSession(h, x.Ok, false)}
+}
+
+func liftT52(h *witgo.Handles, v component.Value) (witgo.Result[WebdriverCore, string], error) {
+	var out witgo.Result[WebdriverCore, string]
+	r, err := witgo.ResultValue(v, "result<webdriver-core, string>")
+	if err != nil {
+		return out, err
+	}
+	out.IsErr = r.IsErr
+	if !r.IsErr {
+		out.Ok, err = liftWebdriverCore(h, r.Payload, true)
+	}
+	if r.IsErr {
+		out.Err, err = witgo.String(r.Payload)
+	}
+	return out, err
+}
+
+func lowerT52(h *witgo.Handles, x witgo.Result[WebdriverCore, string]) component.Value {
+	if x.IsErr {
+		return component.ResultValue{IsErr: true, Payload: x.Err}
+	}
+	return component.ResultValue{Payload: lowerWebdriverCore(h, x.Ok, false)}
+}
+
+func liftT53(h *witgo.Handles, v component.Value) (witgo.Tuple3[uint64, uint16, string], error) {
+	var out witgo.Tuple3[uint64, uint16, string]
+	vs, err := witgo.Values(v, 3, "tuple<u64, u16, string>")
+	if err != nil {
+		return out, err
+	}
+	if out.F0, err = witgo.U64(vs[0]); err != nil {
+		return out, err
+	}
+	if out.F1, err = witgo.U16(vs[1]); err != nil {
+		return out, err
+	}
+	if out.F2, err = witgo.String(vs[2]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func lowerT53(h *witgo.Handles, x witgo.Tuple3[uint64, uint16, string]) component.Value {
+	return []component.Value{x.F0, uint32(x.F1), x.F2}
+}
+
+func liftT54(h *witgo.Handles, v component.Value) (witgo.Tuple2[uint64, string], error) {
+	var out witgo.Tuple2[uint64, string]
+	vs, err := witgo.Values(v, 2, "tuple<u64, string>")
+	if err != nil {
+		return out, err
+	}
+	if out.F0, err = witgo.U64(vs[0]); err != nil {
+		return out, err
+	}
+	if out.F1, err = witgo.String(vs[1]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func lowerT54(h *witgo.Handles, x witgo.Tuple2[uint64, string]) component.Value {
+	return []component.Value{x.F0, x.F1}
+}
+
+func liftT55(h *witgo.Handles, v component.Value) ([]WebdriverOutbound, error) {
+	vs, err := witgo.Values(v, -1, "list<webdriver-outbound>")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WebdriverOutbound, len(vs))
+	for i, e := range vs {
+		if out[i], err = liftWebdriverOutbound(h, e); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func lowerT55(h *witgo.Handles, x []WebdriverOutbound) component.Value {
+	out := make([]component.Value, len(x))
+	for i, e := range x {
+		out[i] = lowerWebdriverOutbound(h, e)
+	}
+	return out
+}
+
+func liftT56(h *witgo.Handles, v component.Value) (witgo.Result[FetchResponse, FetchError], error) {
 	var out witgo.Result[FetchResponse, FetchError]
 	r, err := witgo.ResultValue(v, "result<fetch-response, fetch-error>")
 	if err != nil {
@@ -3212,7 +3563,7 @@ func liftT51(h *witgo.Handles, v component.Value) (witgo.Result[FetchResponse, F
 	return out, err
 }
 
-func lowerT51(h *witgo.Handles, x witgo.Result[FetchResponse, FetchError]) component.Value {
+func lowerT56(h *witgo.Handles, x witgo.Result[FetchResponse, FetchError]) component.Value {
 	if x.IsErr {
 		return component.ResultValue{IsErr: true, Payload: uint32(x.Err)}
 	}
@@ -3224,7 +3575,7 @@ type Imports struct {
 	Host Host
 }
 
-// Host is the host's implementation of tinybrowser:browser/host@0.8.0.
+// Host is the host's implementation of tinybrowser:browser/host@0.9.0.
 type Host interface {
 	StartFetch(ctx context.Context, request FetchRequest) (bool, error)
 	CancelFetch(ctx context.Context, id uint64) error
@@ -3239,7 +3590,7 @@ func optionsHost(impl Host) []component.Option {
 	t4 := tbl.Variant(component.VariantCaseSpec{Name: "accepted", Type: tbl.Option(component.Prim("string"))}, component.VariantCaseSpec{Name: "dismissed"})
 	resolve := tbl.Resolver()
 	return []component.Option{
-		component.WithImportCustom("tinybrowser:browser/host@0.8.0", "start-fetch", func(ctx context.Context, args []component.Value) ([]component.Value, error) {
+		component.WithImportCustom("tinybrowser:browser/host@0.9.0", "start-fetch", func(ctx context.Context, args []component.Value) ([]component.Value, error) {
 			if len(args) != 1 {
 				return nil, fmt.Errorf("%s: %d args", "start-fetch", len(args))
 			}
@@ -3253,7 +3604,7 @@ func optionsHost(impl Host) []component.Option {
 			}
 			return []component.Value{r}, nil
 		}, tbl.Func([]component.TypeRef{t2}, component.Prim("bool")), resolve),
-		component.WithImportCustom("tinybrowser:browser/host@0.8.0", "cancel-fetch", func(ctx context.Context, args []component.Value) ([]component.Value, error) {
+		component.WithImportCustom("tinybrowser:browser/host@0.9.0", "cancel-fetch", func(ctx context.Context, args []component.Value) ([]component.Value, error) {
 			if len(args) != 1 {
 				return nil, fmt.Errorf("%s: %d args", "cancel-fetch", len(args))
 			}
@@ -3263,7 +3614,7 @@ func optionsHost(impl Host) []component.Option {
 			}
 			return nil, impl.CancelFetch(ctx, id)
 		}, tbl.Func([]component.TypeRef{component.Prim("u64")}, component.TypeRef{}), resolve),
-		component.WithImportCustom("tinybrowser:browser/host@0.8.0", "user-prompt", func(ctx context.Context, args []component.Value) ([]component.Value, error) {
+		component.WithImportCustom("tinybrowser:browser/host@0.9.0", "user-prompt", func(ctx context.Context, args []component.Value) ([]component.Value, error) {
 			if len(args) != 4 {
 				return nil, fmt.Errorf("%s: %d args", "user-prompt", len(args))
 			}
@@ -3317,16 +3668,16 @@ func (x *Browser) Instance() *component.Instance { return x.inst }
 // Close closes the instance.
 func (x *Browser) Close(ctx context.Context) error { return x.inst.Close(ctx) }
 
-// Engine is the export tinybrowser:browser/engine@0.8.0.
+// Engine is the export tinybrowser:browser/engine@0.9.0.
 type Engine struct{ inst *component.Instance }
 
-// Engine is the instance's export tinybrowser:browser/engine@0.8.0.
+// Engine is the instance's export tinybrowser:browser/engine@0.9.0.
 func (x *Browser) Engine() Engine { return Engine{x.inst} }
 
 // NewContext calls the export [constructor]context.
-func (x Engine) NewContext(ctx context.Context, userAgent *string) (witgo.Result[Context, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[constructor]context", lowerT4(h, userAgent))
+func (x Engine) NewContext(ctx context.Context, userAgent *string, timeZone *string) (witgo.Result[Context, string], error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[constructor]context", lowerT4(h, userAgent), lowerT4(h, timeZone))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3343,8 +3694,8 @@ func (x Engine) NewContext(ctx context.Context, userAgent *string) (witgo.Result
 
 // UserAgent calls the export [method]context.user-agent.
 func (x Context) UserAgent(ctx context.Context) (string, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.user-agent", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.user-agent", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3361,8 +3712,8 @@ func (x Context) UserAgent(ctx context.Context) (string, error) {
 
 // OpenTab calls the export [method]context.open-tab.
 func (x Context) OpenTab(ctx context.Context, url string, html string) (witgo.Result[Tab, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.open-tab", x.handle, url, html)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.open-tab", x.handle, url, html)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3379,8 +3730,8 @@ func (x Context) OpenTab(ctx context.Context, url string, html string) (witgo.Re
 
 // Cookies calls the export [method]context.cookies.
 func (x Context) Cookies(ctx context.Context) ([]Cookie, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.cookies", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.cookies", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3397,8 +3748,8 @@ func (x Context) Cookies(ctx context.Context) ([]Cookie, error) {
 
 // ExportStorageState calls the export [method]context.export-storage-state.
 func (x Context) ExportStorageState(ctx context.Context) (StorageState, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.export-storage-state", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.export-storage-state", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3415,8 +3766,8 @@ func (x Context) ExportStorageState(ctx context.Context) (StorageState, error) {
 
 // ImportStorageState calls the export [method]context.import-storage-state.
 func (x Context) ImportStorageState(ctx context.Context, state StorageState) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.import-storage-state", x.handle, lowerStorageState(h, state))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.import-storage-state", x.handle, lowerStorageState(h, state))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3433,8 +3784,8 @@ func (x Context) ImportStorageState(ctx context.Context, state StorageState) (wi
 
 // SetCookie calls the export [method]context.set-cookie.
 func (x Context) SetCookie(ctx context.Context, url string, header string) (witgo.Result[bool, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.set-cookie", x.handle, url, header)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.set-cookie", x.handle, url, header)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3451,8 +3802,8 @@ func (x Context) SetCookie(ctx context.Context, url string, header string) (witg
 
 // ClearCookies calls the export [method]context.clear-cookies.
 func (x Context) ClearCookies(ctx context.Context) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.clear-cookies", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.clear-cookies", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3461,8 +3812,8 @@ func (x Context) ClearCookies(ctx context.Context) error {
 
 // LocalStorage calls the export [method]context.local-storage.
 func (x Context) LocalStorage(ctx context.Context, origin string) ([]StorageEntry, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.local-storage", x.handle, origin)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.local-storage", x.handle, origin)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3479,8 +3830,8 @@ func (x Context) LocalStorage(ctx context.Context, origin string) ([]StorageEntr
 
 // ClearLocalStorage calls the export [method]context.clear-local-storage.
 func (x Context) ClearLocalStorage(ctx context.Context, origin string) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.clear-local-storage", x.handle, origin)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.clear-local-storage", x.handle, origin)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3489,8 +3840,8 @@ func (x Context) ClearLocalStorage(ctx context.Context, origin string) error {
 
 // AddInitScript calls the export [method]context.add-init-script.
 func (x Context) AddInitScript(ctx context.Context, script string) (uint64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.add-init-script", x.handle, script)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.add-init-script", x.handle, script)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3507,8 +3858,8 @@ func (x Context) AddInitScript(ctx context.Context, script string) (uint64, erro
 
 // RemoveInitScript calls the export [method]context.remove-init-script.
 func (x Context) RemoveInitScript(ctx context.Context, id uint64) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.remove-init-script", x.handle, id)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.remove-init-script", x.handle, id)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3517,8 +3868,8 @@ func (x Context) RemoveInitScript(ctx context.Context, id uint64) error {
 
 // ClearCache calls the export [method]context.clear-cache.
 func (x Context) ClearCache(ctx context.Context) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.clear-cache", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.clear-cache", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3527,8 +3878,8 @@ func (x Context) ClearCache(ctx context.Context) error {
 
 // SetCacheDisabled calls the export [method]context.set-cache-disabled.
 func (x Context) SetCacheDisabled(ctx context.Context, disabled bool) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.set-cache-disabled", x.handle, disabled)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.set-cache-disabled", x.handle, disabled)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3537,8 +3888,8 @@ func (x Context) SetCacheDisabled(ctx context.Context, disabled bool) error {
 
 // TakeOpenedTabs calls the export [method]context.take-opened-tabs.
 func (x Context) TakeOpenedTabs(ctx context.Context) ([]OpenedTab, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.take-opened-tabs", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.take-opened-tabs", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3555,8 +3906,8 @@ func (x Context) TakeOpenedTabs(ctx context.Context) ([]OpenedTab, error) {
 
 // TakeClosedTabs calls the export [method]context.take-closed-tabs.
 func (x Context) TakeClosedTabs(ctx context.Context) ([]uint64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]context.take-closed-tabs", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]context.take-closed-tabs", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3573,8 +3924,8 @@ func (x Context) TakeClosedTabs(ctx context.Context) ([]uint64, error) {
 
 // NewTab calls the export [constructor]tab.
 func (x Engine) NewTab(ctx context.Context, url string, html string) (witgo.Result[Tab, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[constructor]tab", url, html)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[constructor]tab", url, html)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3591,8 +3942,8 @@ func (x Engine) NewTab(ctx context.Context, url string, html string) (witgo.Resu
 
 // Mount calls the export [method]tab.mount.
 func (x Tab) Mount(ctx context.Context, url string, html string) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.mount", x.handle, url, html)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.mount", x.handle, url, html)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3609,8 +3960,8 @@ func (x Tab) Mount(ctx context.Context, url string, html string) (witgo.Result[s
 
 // Goto calls the export [method]tab.goto.
 func (x Tab) Goto(ctx context.Context, url string) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.goto", x.handle, url)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.goto", x.handle, url)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3627,8 +3978,8 @@ func (x Tab) Goto(ctx context.Context, url string) (witgo.Result[struct{}, strin
 
 // Back calls the export [method]tab.back.
 func (x Tab) Back(ctx context.Context) (witgo.Result[bool, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.back", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.back", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3645,8 +3996,8 @@ func (x Tab) Back(ctx context.Context) (witgo.Result[bool, string], error) {
 
 // Forward calls the export [method]tab.forward.
 func (x Tab) Forward(ctx context.Context) (witgo.Result[bool, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.forward", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.forward", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3663,8 +4014,8 @@ func (x Tab) Forward(ctx context.Context) (witgo.Result[bool, string], error) {
 
 // Reload calls the export [method]tab.reload.
 func (x Tab) Reload(ctx context.Context) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.reload", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.reload", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3681,8 +4032,8 @@ func (x Tab) Reload(ctx context.Context) (witgo.Result[struct{}, string], error)
 
 // CanGoBack calls the export [method]tab.can-go-back.
 func (x Tab) CanGoBack(ctx context.Context) (bool, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.can-go-back", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.can-go-back", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3699,8 +4050,8 @@ func (x Tab) CanGoBack(ctx context.Context) (bool, error) {
 
 // CanGoForward calls the export [method]tab.can-go-forward.
 func (x Tab) CanGoForward(ctx context.Context) (bool, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.can-go-forward", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.can-go-forward", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3717,8 +4068,8 @@ func (x Tab) CanGoForward(ctx context.Context) (bool, error) {
 
 // Owner calls the export [method]tab.owner.
 func (x Tab) Owner(ctx context.Context) (uint64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.owner", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.owner", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3735,8 +4086,8 @@ func (x Tab) Owner(ctx context.Context) (uint64, error) {
 
 // URL calls the export [method]tab.url.
 func (x Tab) URL(ctx context.Context) (witgo.Result[string, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.url", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.url", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3753,8 +4104,8 @@ func (x Tab) URL(ctx context.Context) (witgo.Result[string, string], error) {
 
 // LastResponse calls the export [method]tab.last-response.
 func (x Tab) LastResponse(ctx context.Context) (*NavigationResponse, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.last-response", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.last-response", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3771,8 +4122,8 @@ func (x Tab) LastResponse(ctx context.Context) (*NavigationResponse, error) {
 
 // AddInitScript calls the export [method]tab.add-init-script.
 func (x Tab) AddInitScript(ctx context.Context, script string) (uint64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.add-init-script", x.handle, script)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.add-init-script", x.handle, script)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3789,8 +4140,8 @@ func (x Tab) AddInitScript(ctx context.Context, script string) (uint64, error) {
 
 // RemoveInitScript calls the export [method]tab.remove-init-script.
 func (x Tab) RemoveInitScript(ctx context.Context, id uint64) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.remove-init-script", x.handle, id)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.remove-init-script", x.handle, id)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3799,8 +4150,8 @@ func (x Tab) RemoveInitScript(ctx context.Context, id uint64) error {
 
 // AddBinding calls the export [method]tab.add-binding.
 func (x Tab) AddBinding(ctx context.Context, name string) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.add-binding", x.handle, name)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.add-binding", x.handle, name)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3809,8 +4160,8 @@ func (x Tab) AddBinding(ctx context.Context, name string) error {
 
 // Eval calls the export [method]tab.eval.
 func (x Tab) Eval(ctx context.Context, source string) (witgo.Result[string, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.eval", x.handle, source)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.eval", x.handle, source)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3827,8 +4178,8 @@ func (x Tab) Eval(ctx context.Context, source string) (witgo.Result[string, stri
 
 // EvalBounded calls the export [method]tab.eval-bounded.
 func (x Tab) EvalBounded(ctx context.Context, source string, timeoutMs uint64) (witgo.Result[string, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.eval-bounded", x.handle, source, timeoutMs)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.eval-bounded", x.handle, source, timeoutMs)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3845,8 +4196,8 @@ func (x Tab) EvalBounded(ctx context.Context, source string, timeoutMs uint64) (
 
 // EvalIn calls the export [method]tab.eval-in.
 func (x Tab) EvalIn(ctx context.Context, frame uint64, source string) (witgo.Result[string, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.eval-in", x.handle, frame, source)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.eval-in", x.handle, frame, source)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3863,8 +4214,8 @@ func (x Tab) EvalIn(ctx context.Context, frame uint64, source string) (witgo.Res
 
 // EvalBoundedIn calls the export [method]tab.eval-bounded-in.
 func (x Tab) EvalBoundedIn(ctx context.Context, frame uint64, source string, timeoutMs uint64) (witgo.Result[string, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.eval-bounded-in", x.handle, frame, source, timeoutMs)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.eval-bounded-in", x.handle, frame, source, timeoutMs)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3881,8 +4232,8 @@ func (x Tab) EvalBoundedIn(ctx context.Context, frame uint64, source string, tim
 
 // Frames calls the export [method]tab.frames.
 func (x Tab) Frames(ctx context.Context) (witgo.Result[[]Frame, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.frames", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.frames", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3899,8 +4250,8 @@ func (x Tab) Frames(ctx context.Context) (witgo.Result[[]Frame, string], error) 
 
 // ContentSize calls the export [method]tab.content-size.
 func (x Tab) ContentSize(ctx context.Context, frame uint64) (witgo.Result[ContentSize, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.content-size", x.handle, frame)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.content-size", x.handle, frame)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3917,8 +4268,8 @@ func (x Tab) ContentSize(ctx context.Context, frame uint64) (witgo.Result[Conten
 
 // DocumentGeneration calls the export [method]tab.document-generation.
 func (x Tab) DocumentGeneration(ctx context.Context, frame uint64) (witgo.Result[uint64, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.document-generation", x.handle, frame)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.document-generation", x.handle, frame)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3935,8 +4286,8 @@ func (x Tab) DocumentGeneration(ctx context.Context, frame uint64) (witgo.Result
 
 // AxTree calls the export [method]tab.ax-tree.
 func (x Tab) AxTree(ctx context.Context, options *AxTreeOptions) (witgo.Result[AxTree, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.ax-tree", x.handle, lowerT21(h, options))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.ax-tree", x.handle, lowerT21(h, options))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3953,8 +4304,8 @@ func (x Tab) AxTree(ctx context.Context, options *AxTreeOptions) (witgo.Result[A
 
 // AxNode calls the export [method]tab.ax-node.
 func (x Tab) AxNode(ctx context.Context, node NodeHandle) (witgo.Result[AxNode, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.ax-node", x.handle, lowerNodeHandle(h, node))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.ax-node", x.handle, lowerNodeHandle(h, node))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3971,8 +4322,8 @@ func (x Tab) AxNode(ctx context.Context, node NodeHandle) (witgo.Result[AxNode, 
 
 // NodeBox calls the export [method]tab.node-box.
 func (x Tab) NodeBox(ctx context.Context, node NodeHandle) (witgo.Result[*Rect, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.node-box", x.handle, lowerNodeHandle(h, node))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.node-box", x.handle, lowerNodeHandle(h, node))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -3989,8 +4340,8 @@ func (x Tab) NodeBox(ctx context.Context, node NodeHandle) (witgo.Result[*Rect, 
 
 // NodeQuads calls the export [method]tab.node-quads.
 func (x Tab) NodeQuads(ctx context.Context, node NodeHandle) (witgo.Result[[]Rect, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.node-quads", x.handle, lowerNodeHandle(h, node))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.node-quads", x.handle, lowerNodeHandle(h, node))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4007,8 +4358,8 @@ func (x Tab) NodeQuads(ctx context.Context, node NodeHandle) (witgo.Result[[]Rec
 
 // NodeState calls the export [method]tab.node-state.
 func (x Tab) NodeState(ctx context.Context, node NodeHandle) (witgo.Result[NodeState, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.node-state", x.handle, lowerNodeHandle(h, node))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.node-state", x.handle, lowerNodeHandle(h, node))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4025,8 +4376,8 @@ func (x Tab) NodeState(ctx context.Context, node NodeHandle) (witgo.Result[NodeS
 
 // NodeAttributes calls the export [method]tab.node-attributes.
 func (x Tab) NodeAttributes(ctx context.Context, node NodeHandle) (witgo.Result[[]witgo.Tuple2[string, string], DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.node-attributes", x.handle, lowerNodeHandle(h, node))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.node-attributes", x.handle, lowerNodeHandle(h, node))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4043,8 +4394,8 @@ func (x Tab) NodeAttributes(ctx context.Context, node NodeHandle) (witgo.Result[
 
 // ScrollIntoView calls the export [method]tab.scroll-into-view.
 func (x Tab) ScrollIntoView(ctx context.Context, node NodeHandle) (witgo.Result[struct{}, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.scroll-into-view", x.handle, lowerNodeHandle(h, node))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.scroll-into-view", x.handle, lowerNodeHandle(h, node))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4061,8 +4412,8 @@ func (x Tab) ScrollIntoView(ctx context.Context, node NodeHandle) (witgo.Result[
 
 // FocusNode calls the export [method]tab.focus-node.
 func (x Tab) FocusNode(ctx context.Context, node NodeHandle) (witgo.Result[*NodeHandle, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.focus-node", x.handle, lowerNodeHandle(h, node))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.focus-node", x.handle, lowerNodeHandle(h, node))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4079,8 +4430,8 @@ func (x Tab) FocusNode(ctx context.Context, node NodeHandle) (witgo.Result[*Node
 
 // HitTest calls the export [method]tab.hit-test.
 func (x Tab) HitTest(ctx context.Context, x_ float64, y float64) (witgo.Result[*NodeHandle, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.hit-test", x.handle, x_, y)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.hit-test", x.handle, x_, y)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4097,8 +4448,8 @@ func (x Tab) HitTest(ctx context.Context, x_ float64, y float64) (witgo.Result[*
 
 // QuerySelector calls the export [method]tab.query-selector.
 func (x Tab) QuerySelector(ctx context.Context, root *NodeHandle, selector string) (witgo.Result[*NodeHandle, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.query-selector", x.handle, lowerT20(h, root), selector)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.query-selector", x.handle, lowerT20(h, root), selector)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4115,8 +4466,8 @@ func (x Tab) QuerySelector(ctx context.Context, root *NodeHandle, selector strin
 
 // QuerySelectorAll calls the export [method]tab.query-selector-all.
 func (x Tab) QuerySelectorAll(ctx context.Context, root *NodeHandle, selector string) (witgo.Result[[]NodeHandle, DomError], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.query-selector-all", x.handle, lowerT20(h, root), selector)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.query-selector-all", x.handle, lowerT20(h, root), selector)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4133,8 +4484,8 @@ func (x Tab) QuerySelectorAll(ctx context.Context, root *NodeHandle, selector st
 
 // SetFileInput calls the export [method]tab.set-file-input.
 func (x Tab) SetFileInput(ctx context.Context, selector string, files []UploadFile, append bool) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.set-file-input", x.handle, selector, lowerT40(h, files), append)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.set-file-input", x.handle, selector, lowerT40(h, files), append)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4151,8 +4502,8 @@ func (x Tab) SetFileInput(ctx context.Context, selector string, files []UploadFi
 
 // SetExtraHeaders calls the export [method]tab.set-extra-headers.
 func (x Tab) SetExtraHeaders(ctx context.Context, headers []Header) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.set-extra-headers", x.handle, lowerT1(h, headers))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.set-extra-headers", x.handle, lowerT1(h, headers))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4169,8 +4520,8 @@ func (x Tab) SetExtraHeaders(ctx context.Context, headers []Header) (witgo.Resul
 
 // SetBlockedUrls calls the export [method]tab.set-blocked-urls.
 func (x Tab) SetBlockedUrls(ctx context.Context, patterns []string) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.set-blocked-urls", x.handle, lowerT41(h, patterns))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.set-blocked-urls", x.handle, lowerT41(h, patterns))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4179,8 +4530,8 @@ func (x Tab) SetBlockedUrls(ctx context.Context, patterns []string) error {
 
 // StopLoading calls the export [method]tab.stop-loading.
 func (x Tab) StopLoading(ctx context.Context) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.stop-loading", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.stop-loading", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4189,8 +4540,8 @@ func (x Tab) StopLoading(ctx context.Context) error {
 
 // Screenshot calls the export [method]tab.screenshot.
 func (x Tab) Screenshot(ctx context.Context, request ScreenshotRequest) (witgo.Result[[]byte, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.screenshot", x.handle, lowerScreenshotRequest(h, request))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.screenshot", x.handle, lowerScreenshotRequest(h, request))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4207,8 +4558,8 @@ func (x Tab) Screenshot(ctx context.Context, request ScreenshotRequest) (witgo.R
 
 // DispatchInput calls the export [method]tab.dispatch-input.
 func (x Tab) DispatchInput(ctx context.Context, event InputEvent) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.dispatch-input", x.handle, lowerInputEvent(h, event))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.dispatch-input", x.handle, lowerInputEvent(h, event))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4225,8 +4576,8 @@ func (x Tab) DispatchInput(ctx context.Context, event InputEvent) (witgo.Result[
 
 // SetUserAgent calls the export [method]tab.set-user-agent.
 func (x Tab) SetUserAgent(ctx context.Context, value *string) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.set-user-agent", x.handle, lowerT4(h, value))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.set-user-agent", x.handle, lowerT4(h, value))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4243,8 +4594,8 @@ func (x Tab) SetUserAgent(ctx context.Context, value *string) (witgo.Result[stru
 
 // UserAgent calls the export [method]tab.user-agent.
 func (x Tab) UserAgent(ctx context.Context) (string, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.user-agent", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.user-agent", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4261,8 +4612,8 @@ func (x Tab) UserAgent(ctx context.Context) (string, error) {
 
 // SetViewport calls the export [method]tab.set-viewport.
 func (x Tab) SetViewport(ctx context.Context, width uint32, height uint32) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.set-viewport", x.handle, width, height)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.set-viewport", x.handle, width, height)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4279,8 +4630,8 @@ func (x Tab) SetViewport(ctx context.Context, width uint32, height uint32) (witg
 
 // SetDeviceScaleFactor calls the export [method]tab.set-device-scale-factor.
 func (x Tab) SetDeviceScaleFactor(ctx context.Context, value float64) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.set-device-scale-factor", x.handle, value)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.set-device-scale-factor", x.handle, value)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4297,8 +4648,8 @@ func (x Tab) SetDeviceScaleFactor(ctx context.Context, value float64) (witgo.Res
 
 // DeviceScaleFactor calls the export [method]tab.device-scale-factor.
 func (x Tab) DeviceScaleFactor(ctx context.Context) (float64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.device-scale-factor", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.device-scale-factor", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4315,8 +4666,8 @@ func (x Tab) DeviceScaleFactor(ctx context.Context) (float64, error) {
 
 // Render calls the export [method]tab.render.
 func (x Tab) Render(ctx context.Context, width uint32, height uint32) (witgo.Result[RenderedFrame, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.render", x.handle, width, height)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.render", x.handle, width, height)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4333,8 +4684,8 @@ func (x Tab) Render(ctx context.Context, width uint32, height uint32) (witgo.Res
 
 // Step calls the export [method]tab.step.
 func (x Tab) Step(ctx context.Context) (*uint64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.step", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.step", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4351,8 +4702,8 @@ func (x Tab) Step(ctx context.Context) (*uint64, error) {
 
 // Events calls the export [method]tab.events.
 func (x Tab) Events(ctx context.Context) (witgo.Result[[]FrameEvent, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.events", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.events", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4369,8 +4720,8 @@ func (x Tab) Events(ctx context.Context) (witgo.Result[[]FrameEvent, string], er
 
 // Title calls the export [method]tab.title.
 func (x Tab) Title(ctx context.Context) (witgo.Result[string, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.title", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.title", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4387,8 +4738,8 @@ func (x Tab) Title(ctx context.Context) (witgo.Result[string, string], error) {
 
 // Text calls the export [method]tab.text.
 func (x Tab) Text(ctx context.Context) (witgo.Result[string, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.text", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.text", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4405,8 +4756,8 @@ func (x Tab) Text(ctx context.Context) (witgo.Result[string, string], error) {
 
 // SessionStorage calls the export [method]tab.session-storage.
 func (x Tab) SessionStorage(ctx context.Context, origin string) ([]StorageEntry, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.session-storage", x.handle, origin)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.session-storage", x.handle, origin)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4423,8 +4774,8 @@ func (x Tab) SessionStorage(ctx context.Context, origin string) ([]StorageEntry,
 
 // ClearSessionStorage calls the export [method]tab.clear-session-storage.
 func (x Tab) ClearSessionStorage(ctx context.Context, origin string) error {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.clear-session-storage", x.handle, origin)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.clear-session-storage", x.handle, origin)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4433,8 +4784,8 @@ func (x Tab) ClearSessionStorage(ctx context.Context, origin string) error {
 
 // ExportTabState calls the export [method]tab.export-tab-state.
 func (x Tab) ExportTabState(ctx context.Context) (witgo.Result[TabState, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.export-tab-state", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.export-tab-state", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4451,8 +4802,8 @@ func (x Tab) ExportTabState(ctx context.Context) (witgo.Result[TabState, string]
 
 // ImportTabState calls the export [method]tab.import-tab-state.
 func (x Tab) ImportTabState(ctx context.Context, state TabState) (witgo.Result[struct{}, string], error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.import-tab-state", x.handle, lowerTabState(h, state))
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.import-tab-state", x.handle, lowerTabState(h, state))
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4469,8 +4820,8 @@ func (x Tab) ImportTabState(ctx context.Context, state TabState) (witgo.Result[s
 
 // WindowID calls the export [method]tab.window-id.
 func (x Tab) WindowID(ctx context.Context) (*uint64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.window-id", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.window-id", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4487,8 +4838,8 @@ func (x Tab) WindowID(ctx context.Context) (*uint64, error) {
 
 // WindowOpener calls the export [method]tab.window-opener.
 func (x Tab) WindowOpener(ctx context.Context) (*uint64, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.window-opener", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.window-opener", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4505,8 +4856,8 @@ func (x Tab) WindowOpener(ctx context.Context) (*uint64, error) {
 
 // IsClosed calls the export [method]tab.is-closed.
 func (x Tab) IsClosed(ctx context.Context) (bool, error) {
-	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.8.0"), Inst: x.inst}
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "[method]tab.is-closed", x.handle)
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]tab.is-closed", x.handle)
 	if rerr := h.Release(); err == nil {
 		err = rerr
 	}
@@ -4523,7 +4874,7 @@ func (x Tab) IsClosed(ctx context.Context) (bool, error) {
 
 // RegisterFont calls the export register-font.
 func (x Engine) RegisterFont(ctx context.Context, data []byte) (uint32, error) {
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "register-font", data)
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "register-font", data)
 	if err != nil {
 		var zero uint32
 		return zero, err
@@ -4535,9 +4886,327 @@ func (x Engine) RegisterFont(ctx context.Context, data []byte) (uint32, error) {
 	return witgo.U32(res[0])
 }
 
+// Step calls the export step.
+func (x Engine) Step(ctx context.Context) (*uint64, error) {
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "step")
+	if err != nil {
+		var zero *uint64
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero *uint64
+		return zero, fmt.Errorf("%s: %d results", "step", len(res))
+	}
+	return liftT3(nil, res[0])
+}
+
+// CdpVersion calls the export cdp-version.
+func (x Engine) CdpVersion(ctx context.Context, wsHost string) (string, error) {
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "cdp-version", wsHost)
+	if err != nil {
+		var zero string
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero string
+		return zero, fmt.Errorf("%s: %d results", "cdp-version", len(res))
+	}
+	return witgo.String(res[0])
+}
+
+// CdpList calls the export cdp-list.
+func (x Engine) CdpList(ctx context.Context, wsHost string) (string, error) {
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "cdp-list", wsHost)
+	if err != nil {
+		var zero string
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero string
+		return zero, fmt.Errorf("%s: %d results", "cdp-list", len(res))
+	}
+	return witgo.String(res[0])
+}
+
+// CdpProtocol calls the export cdp-protocol.
+func (x Engine) CdpProtocol(ctx context.Context) (string, error) {
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "cdp-protocol")
+	if err != nil {
+		var zero string
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero string
+		return zero, fmt.Errorf("%s: %d results", "cdp-protocol", len(res))
+	}
+	return witgo.String(res[0])
+}
+
+// NewCdpSession calls the export [constructor]cdp-session.
+func (x Engine) NewCdpSession(ctx context.Context, targetTab *uint64) (witgo.Result[CdpSession, string], error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[constructor]cdp-session", lowerT3(h, targetTab))
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero witgo.Result[CdpSession, string]
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero witgo.Result[CdpSession, string]
+		return zero, fmt.Errorf("%s: %d results", "[constructor]cdp-session", len(res))
+	}
+	return liftT51(h, res[0])
+}
+
+// HandleMessage calls the export [method]cdp-session.handle-message.
+func (x CdpSession) HandleMessage(ctx context.Context, text string) (witgo.Result[struct{}, string], error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]cdp-session.handle-message", x.handle, text)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero witgo.Result[struct{}, string]
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero witgo.Result[struct{}, string]
+		return zero, fmt.Errorf("%s: %d results", "[method]cdp-session.handle-message", len(res))
+	}
+	return liftT11(h, res[0])
+}
+
+// TakeOutbound calls the export [method]cdp-session.take-outbound.
+func (x CdpSession) TakeOutbound(ctx context.Context) ([]string, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]cdp-session.take-outbound", x.handle)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero []string
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero []string
+		return zero, fmt.Errorf("%s: %d results", "[method]cdp-session.take-outbound", len(res))
+	}
+	return liftT41(h, res[0])
+}
+
+// NextDeadline calls the export [method]cdp-session.next-deadline.
+func (x CdpSession) NextDeadline(ctx context.Context) (*uint64, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]cdp-session.next-deadline", x.handle)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero *uint64
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero *uint64
+		return zero, fmt.Errorf("%s: %d results", "[method]cdp-session.next-deadline", len(res))
+	}
+	return liftT3(h, res[0])
+}
+
+// Step calls the export [method]cdp-session.step.
+func (x CdpSession) Step(ctx context.Context) (*uint64, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]cdp-session.step", x.handle)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero *uint64
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero *uint64
+		return zero, fmt.Errorf("%s: %d results", "[method]cdp-session.step", len(res))
+	}
+	return liftT3(h, res[0])
+}
+
+// NewWebdriverCore calls the export [constructor]webdriver-core.
+func (x Engine) NewWebdriverCore(ctx context.Context, wsBaseURL *string) (witgo.Result[WebdriverCore, string], error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[constructor]webdriver-core", lowerT4(h, wsBaseURL))
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero witgo.Result[WebdriverCore, string]
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero witgo.Result[WebdriverCore, string]
+		return zero, fmt.Errorf("%s: %d results", "[constructor]webdriver-core", len(res))
+	}
+	return liftT52(h, res[0])
+}
+
+// HandleClassic calls the export [method]webdriver-core.handle-classic.
+func (x WebdriverCore) HandleClassic(ctx context.Context, method string, path string, body string) (WebdriverClassicResult, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.handle-classic", x.handle, method, path, body)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero WebdriverClassicResult
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero WebdriverClassicResult
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.handle-classic", len(res))
+	}
+	return liftWebdriverClassicResult(h, res[0])
+}
+
+// HasSession calls the export [method]webdriver-core.has-session.
+func (x WebdriverCore) HasSession(ctx context.Context, sessionID string) (bool, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.has-session", x.handle, sessionID)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero bool
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero bool
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.has-session", len(res))
+	}
+	return witgo.Bool(res[0])
+}
+
+// OpenBidi calls the export [method]webdriver-core.open-bidi.
+func (x WebdriverCore) OpenBidi(ctx context.Context, sessionID *string) (witgo.Result[uint64, string], error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.open-bidi", x.handle, lowerT4(h, sessionID))
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero witgo.Result[uint64, string]
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero witgo.Result[uint64, string]
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.open-bidi", len(res))
+	}
+	return liftT19(h, res[0])
+}
+
+// CloseBidi calls the export [method]webdriver-core.close-bidi.
+func (x WebdriverCore) CloseBidi(ctx context.Context, connID uint64) error {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	_, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.close-bidi", x.handle, connID)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	return err
+}
+
+// HandleBidi calls the export [method]webdriver-core.handle-bidi.
+func (x WebdriverCore) HandleBidi(ctx context.Context, connID uint64, text string) (witgo.Result[struct{}, string], error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.handle-bidi", x.handle, connID, text)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero witgo.Result[struct{}, string]
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero witgo.Result[struct{}, string]
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.handle-bidi", len(res))
+	}
+	return liftT11(h, res[0])
+}
+
+// TakeOutbound calls the export [method]webdriver-core.take-outbound.
+func (x WebdriverCore) TakeOutbound(ctx context.Context) ([]WebdriverOutbound, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.take-outbound", x.handle)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero []WebdriverOutbound
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero []WebdriverOutbound
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.take-outbound", len(res))
+	}
+	return liftT55(h, res[0])
+}
+
+// ShutdownRequested calls the export [method]webdriver-core.shutdown-requested.
+func (x WebdriverCore) ShutdownRequested(ctx context.Context) (bool, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.shutdown-requested", x.handle)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero bool
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero bool
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.shutdown-requested", len(res))
+	}
+	return witgo.Bool(res[0])
+}
+
+// NextDeadline calls the export [method]webdriver-core.next-deadline.
+func (x WebdriverCore) NextDeadline(ctx context.Context) (*uint64, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.next-deadline", x.handle)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero *uint64
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero *uint64
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.next-deadline", len(res))
+	}
+	return liftT3(h, res[0])
+}
+
+// Step calls the export [method]webdriver-core.step.
+func (x WebdriverCore) Step(ctx context.Context) (*uint64, error) {
+	h := &witgo.Handles{Table: x.inst.ResourcesFor("tinybrowser:browser/engine@0.9.0"), Inst: x.inst}
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "[method]webdriver-core.step", x.handle)
+	if rerr := h.Release(); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		var zero *uint64
+		return zero, err
+	}
+	if len(res) != 1 {
+		var zero *uint64
+		return zero, fmt.Errorf("%s: %d results", "[method]webdriver-core.step", len(res))
+	}
+	return liftT3(h, res[0])
+}
+
 // CompleteFetch calls the export complete-fetch.
 func (x Engine) CompleteFetch(ctx context.Context, id uint64, outcome witgo.Result[FetchResponse, FetchError]) (bool, error) {
-	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.8.0", "complete-fetch", id, lowerT51(nil, outcome))
+	res, err := x.inst.CallExport(ctx, "tinybrowser:browser/engine@0.9.0", "complete-fetch", id, lowerT56(nil, outcome))
 	if err != nil {
 		var zero bool
 		return zero, err

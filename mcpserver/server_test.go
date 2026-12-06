@@ -222,7 +222,7 @@ func TestEvaluateReturnsTheValueAlsoOfAPromise(t *testing.T) {
 	if got, _ := call(t, cs, "evaluate", map[string]any{"expression": "fetch('/about').then(r => r.text()).then(t => t.includes('About the shop'))"}); got != "true" {
 		t.Errorf("evaluate: %q", got)
 	}
-	if said, res := call(t, cs, "evaluate", map[string]any{"expression": "missing.value"}); !res.IsError || !strings.Contains(said, "ReferenceError") {
+	if said, res := call(t, cs, "evaluate", map[string]any{"expression": "missing.value"}); !res.IsError || !strings.Contains(said, "missing is not defined") {
 		t.Errorf("an expression that throws: %q, error %v", said, res.IsError)
 	}
 }
