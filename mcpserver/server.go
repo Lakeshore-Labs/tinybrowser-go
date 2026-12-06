@@ -1,6 +1,7 @@
 // Package mcpserver serves one TinyBrowser tab as Model Context Protocol tools, so an agent can open a page, read
 // it as an accessibility snapshot, act on the controls the snapshot names, and capture what the tab shows. The tab
-// and its page state stay alive between calls.
+// and its page state stay alive between calls. A call that has begun finishes even if its caller cancels it, within
+// the engine's own limits, about a minute at most: the engine does not run again once a call of it is cut short.
 //
 // The tools follow the snapshot-and-reference pattern of Playwright's MCP server: every result that changes the
 // page ends with a fresh snapshot, and each control in it carries a ref an action takes.
@@ -99,11 +100,13 @@ type (
 func (b *Browser) Server() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "tinybrowser"}, nil)
 	const after = " It answers once the page's requests and ready scripts have run, with the page's new snapshot."
+	// A host that asks a person before an agent's call need not ask for one that only reads the page.
+	reads := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(server, &mcp.Tool{Name: "navigate", Description: "Open an address in the tab." + after + " A snapshot is the page's accessibility tree, each element with a ref the other tools take, and after it the errors the page logged and the hosts it asked for that this browser may not reach."},
 		tool(b, func(ctx context.Context, in navigateInput) (string, error) {
 			return b.then(ctx, b.navigate(ctx, in.URL))
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
+	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Annotations: reads, Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
 		tool(b, func(ctx context.Context, in element) (string, error) {
 			if in == (element{}) {
 				return b.snapshot(ctx, nil)
@@ -133,9 +136,12 @@ func (b *Browser) Server() *mcp.Server {
 		tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
 			return b.session.Evaluate(ctx, b.tab, in.Expression)
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", width, height)},
+	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Annotations: reads, Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", width, height)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
-			b.mu.Lock()
+			ctx, err := b.held(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
 			defer b.mu.Unlock()
 			if b.session == nil {
 				return nil, nil, errNoPage
@@ -151,11 +157,26 @@ func (b *Browser) Server() *mcp.Server {
 
 var errNoPage = errors.New("no page is open: call navigate first")
 
+// held takes the tab for one call, which unlocks it. The engine does not run again after a call of it is cut
+// short, so a call that has the tab runs on the context returned, which outlives its caller's cancellation; a call
+// cancelled while it waited for the tab does nothing.
+func (b *Browser) held(ctx context.Context) (context.Context, error) {
+	b.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		b.mu.Unlock()
+		return nil, err
+	}
+	return context.WithoutCancel(ctx), nil
+}
+
 // tool is a tool whose answer is the text do returns, followed by the errors the page has logged since the last
 // answer, so the first lines are always the tool's own.
 func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.ToolHandlerFor[In, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-		b.mu.Lock()
+		ctx, err := b.held(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
 		defer b.mu.Unlock()
 		if _, opens := any(in).(navigateInput); !opens && b.session == nil {
 			return nil, nil, errNoPage
@@ -182,12 +203,12 @@ func (b *Browser) failed(ctx context.Context, err error) error {
 	if b.session == nil {
 		return err
 	}
-	if _, dead := b.tab.IsClosed(ctx); dead == nil || ctx.Err() != nil {
+	if _, dead := b.tab.IsClosed(ctx); dead == nil {
 		return err
 	}
 	session := b.session
 	b.session, b.refs, b.logged = nil, nil, nil
-	_ = session.Close(context.WithoutCancel(ctx))
+	_ = session.Close(ctx)
 	cause, _, _ := strings.Cut(err.Error(), "\n")
 	return fmt.Errorf("the page crashed the browser, which is closed: navigate to open a page again (%s)", cause)
 }
@@ -211,8 +232,7 @@ func (b *Browser) then(ctx context.Context, err error) (string, error) {
 
 func (b *Browser) navigate(ctx context.Context, address string) error {
 	if b.session == nil {
-		// The engine outlives the call that starts it.
-		session, err := b.client.Open(context.WithoutCancel(ctx), b.hosts...)
+		session, err := b.client.Open(ctx, b.hosts...)
 		if err != nil {
 			return err
 		}
@@ -221,7 +241,7 @@ func (b *Browser) navigate(ctx context.Context, address string) error {
 			_, err = browser.Unwrap(tab.SetViewport(ctx, width, height))
 		}
 		if err != nil {
-			return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+			return errors.Join(err, session.Close(ctx))
 		}
 		b.session, b.tab = session, tab
 	}

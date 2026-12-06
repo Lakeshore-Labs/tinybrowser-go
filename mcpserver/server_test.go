@@ -2,6 +2,7 @@ package mcpserver_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image/png"
 	"io"
@@ -42,6 +43,8 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 		page = `<title>Long</title><form aria-label="Checkout"><button type=button onclick="this.textContent='Paid'">Pay</button></form><ul>` + strings.Repeat(`<li><a href="/about">A book</a></li>`, 1500) + `</ul>` + `<footer><button id=leave onclick="this.textContent='Left'">Leave</button></footer>`
 	case "/cdn":
 		page = `<title>Styled</title><h1>Styled</h1><script src="https://cdn.test/app.js"></script>`
+	case "/working":
+		page = `<title>Working</title><h1>Working</h1><script>for (let i = 0; i < 3e7; i++);</script>`
 	case "/down":
 		return nil, errors.New("connection refused")
 	}
@@ -309,5 +312,50 @@ func TestAClosedBrowserAsksForANavigationAndOpensAgain(t *testing.T) {
 	}
 	if page, res := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/about"}); res.IsError || !strings.Contains(page, "Page: About") {
 		t.Errorf("a navigation after close: %q", page)
+	}
+}
+
+// The engine does not run again after a call of it is cut short, so a call its caller gives up on while the page's
+// script runs still finishes, and the next reads the page.
+func TestACancelledCallLeavesTheTabWorking(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "navigate", map[string]any{"url": "http://shop.test/"})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "navigate", Arguments: map[string]any{"url": "http://shop.test/working"}})
+	if page, res := call(t, cs, "snapshot", nil); res.IsError || !strings.Contains(page, "Working") {
+		t.Fatalf("after a cancelled navigate:\n%s", page)
+	}
+}
+
+// A call cancelled while another has the tab is not run when its turn comes.
+func TestACallCancelledWhileItWaitsDoesNothing(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "navigate", map[string]any{"url": "http://shop.test/"})
+	slow := make(chan struct{})
+	go func() {
+		defer close(slow)
+		_, _ = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "navigate", Arguments: map[string]any{"url": "http://shop.test/working"}})
+	}()
+	time.Sleep(200 * time.Millisecond) // the navigation has the tab
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "navigate", Arguments: map[string]any{"url": "http://shop.test/about"}})
+	<-slow
+	if page, _ := call(t, cs, "snapshot", nil); !strings.Contains(page, "Working") {
+		t.Fatalf("the cancelled navigation ran:\n%s", page)
+	}
+}
+
+func TestTheToolsThatOnlyReadSaySo(t *testing.T) {
+	cs, _, _ := connect(t)
+	for tool, err := range cs.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+		if want := tool.Name == "snapshot" || tool.Name == "screenshot"; reads != want {
+			t.Errorf("%s: read-only is %t", tool.Name, reads)
+		}
 	}
 }
