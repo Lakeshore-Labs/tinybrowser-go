@@ -1,0 +1,100 @@
+package tinybrowser
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Lakeshore-Labs/tinybrowser-go/browser"
+)
+
+// evaluateWait bounds how long Evaluate waits for an answer. The engine gives a promise 30 seconds itself.
+const evaluateWait = 40 * time.Second
+
+// Evaluate runs source in the main frame of a tab from this session and returns its value: a string as it is,
+// anything else as JSON, and a promise's value once it settles, advancing the tab meanwhile as Wait does. A throw
+// or a rejection is the error. A promise that has not settled after 30 seconds is an error too.
+//
+// It is the Chrome DevTools Protocol's Runtime.evaluate, which the engine serves, so a page's Content Security
+// Policy does not apply to it. [browser.Tab.Eval] answers at once, with the value coerced to a string and a
+// promise as "[object Promise]".
+func (s *Session) Evaluate(ctx context.Context, tab browser.Tab, source string) (string, error) {
+	if !s.Owns(tab) {
+		return "", errors.New("TinyBrowser: tab belongs to a different session")
+	}
+	target, err := tab.Owner(ctx)
+	if err != nil {
+		return "", err
+	}
+	devtools, err := browser.Unwrap(s.NewCdpSession(ctx, &target))
+	if err != nil {
+		return "", err
+	}
+	defer devtools.Drop(context.WithoutCancel(ctx))
+	call, _ := json.Marshal(map[string]any{"id": 1, "method": "Runtime.evaluate", "params": map[string]any{
+		"expression": source, "awaitPromise": true, "returnByValue": true,
+	}})
+	if _, err := browser.Unwrap(devtools.HandleMessage(ctx, string(call))); err != nil {
+		return "", err
+	}
+	until := time.Now().Add(evaluateWait)
+	for {
+		if _, err := s.WaitFor(ctx, tab, 100*time.Millisecond); err != nil {
+			return "", err
+		}
+		if _, err := devtools.Step(ctx); err != nil {
+			return "", err
+		}
+		messages, err := devtools.TakeOutbound(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, message := range messages {
+			var reply struct {
+				ID     int
+				Error  *struct{ Message string }
+				Result struct {
+					Result struct {
+						Type, Description string
+						Value             json.RawMessage
+					}
+					ExceptionDetails *struct{ Text string }
+				}
+			}
+			// The connection also sends events, which have no id.
+			if json.Unmarshal([]byte(message), &reply) != nil || reply.ID != 1 {
+				continue
+			}
+			if reply.Error != nil {
+				return "", errors.New("TinyBrowser: " + reply.Error.Message)
+			}
+			if thrown := reply.Result.ExceptionDetails; thrown != nil {
+				// The message, without the stack the engine puts after it.
+				message, _, _ := strings.Cut(thrown.Text, " |")
+				return "", errors.New(strings.TrimSpace(message))
+			}
+			value := reply.Result.Result
+			var text string
+			switch {
+			case value.Type == "string" && json.Unmarshal(value.Value, &text) == nil:
+				return text, nil
+			case len(value.Value) > 0:
+				var compact bytes.Buffer
+				if err := json.Compact(&compact, value.Value); err != nil {
+					return "", err
+				}
+				return compact.String(), nil
+			case value.Description != "":
+				return value.Description, nil
+			}
+			return value.Type, nil
+		}
+		if !time.Now().Before(until) {
+			return "", fmt.Errorf("TinyBrowser: no answer to the evaluation within %s", evaluateWait)
+		}
+	}
+}
