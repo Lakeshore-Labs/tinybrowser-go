@@ -118,6 +118,25 @@ tinyshot -width 500 -height 340 -out board.png examples/departures/board.html
 tinyshot -width 1280 -height 720 -out site.png https://example.org
 ```
 
+## Give an agent the browser
+
+`tinybrowser-mcp` serves one tab as a Model Context Protocol server on standard input and output. An agent opens a page, reads it as an accessibility snapshot in which every control has a ref, and acts on those refs. The tab keeps its page state between calls.
+
+```sh
+go install github.com/Lakeshore-Labs/tinybrowser-go/cmd/tinybrowser-mcp@latest
+tinybrowser-mcp -hosts example.org
+```
+
+| Tool | Result |
+| --- | --- |
+| `navigate(url)` | Open an address and return the page's snapshot. |
+| `snapshot()` | Return the snapshot of the page as it is now. |
+| `click(ref)`, `type(ref, text, submit)`, `select_option(ref, value)`, `press_key(key)` | Act on the page, let it finish its work, and return the new snapshot with any page errors. |
+| `evaluate(expression)` | Run JavaScript in the page and return its value. |
+| `screenshot()` | Return the 1280 × 720 viewport as a PNG image. |
+
+A Go program embeds the same server with the `mcpserver` package and supplies the `Client`, so the transport and the permitted hostnames stay the caller's policy. Without `-hosts` the browser reaches nothing. [Server package](mcpserver/server.go) · [Tool tests](mcpserver/server_test.go)
+
 ## Choose the right entry point
 
 | If you need to… | Use |
@@ -125,6 +144,7 @@ tinyshot -width 1280 -height 720 -out site.png https://example.org
 | Inspect or change a page across calls | `Client.Open`, then `NewTab`. Call `Wait` on that tab after mounting, navigating, or sending input. |
 | Isolate cookies and storage within one session | `NewContext`, then `Context.OpenTab`. Export or import its storage state when you need to restore it. |
 | Read a specific element or form | `QuerySelector`, `NodeState`, and `NodeAttributes`. Use `AxTree` for roles and accessible names. |
+| Let an agent drive a tab over MCP | `tinybrowser-mcp`, or `mcpserver.New` in a Go program. |
 | Render a self-contained HTML string once | `RenderHTML`. Inline CSS, JavaScript, and images. External requests and sibling files are unavailable in this mode. |
 | Capture a trusted website once | `RenderURL`. Pass additional asset hostnames for CDNs, or use `-asset-hosts` in the CLI. |
 
