@@ -99,11 +99,13 @@ type (
 func (b *Browser) Server() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "tinybrowser"}, nil)
 	const after = " It answers once the page's requests and ready scripts have run, with the page's new snapshot."
+	// A host that asks a person before an agent's call need not ask for one that only reads the page.
+	reads := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(server, &mcp.Tool{Name: "navigate", Description: "Open an address in the tab." + after + " A snapshot is the page's accessibility tree, each element with a ref the other tools take, and after it the errors the page logged and the hosts it asked for that this browser may not reach."},
 		tool(b, func(ctx context.Context, in navigateInput) (string, error) {
 			return b.then(ctx, b.navigate(ctx, in.URL))
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
+	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Annotations: reads, Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
 		tool(b, func(ctx context.Context, in element) (string, error) {
 			if in == (element{}) {
 				return b.snapshot(ctx, nil)
@@ -133,7 +135,7 @@ func (b *Browser) Server() *mcp.Server {
 		tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
 			return b.session.Evaluate(ctx, b.tab, in.Expression)
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", Width, Height)},
+	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Annotations: reads, Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", Width, Height)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 			var data []byte
 			err := b.Tab(ctx, func(ctx context.Context, _ *tinybrowser.Session, tab browser.Tab) (err error) {

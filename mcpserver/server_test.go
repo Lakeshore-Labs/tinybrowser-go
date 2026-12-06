@@ -347,3 +347,16 @@ func TestTabGivesTheCallerThePageTheAgentDrives(t *testing.T) {
 		t.Fatalf("the agent does not see what was typed:\n%s", page)
 	}
 }
+
+func TestTheToolsThatOnlyReadSaySo(t *testing.T) {
+	cs, _, _ := connect(t)
+	for tool, err := range cs.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+		if want := tool.Name == "snapshot" || tool.Name == "screenshot"; reads != want {
+			t.Errorf("%s: read-only is %t", tool.Name, reads)
+		}
+	}
+}
