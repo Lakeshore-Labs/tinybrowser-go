@@ -130,9 +130,10 @@ tinybrowser-mcp -hosts example.org
 | Tool | Result |
 | --- | --- |
 | `navigate(url)` | Open an address and return the page's snapshot. |
-| `snapshot()` | Return the snapshot of the page as it is now. |
-| `click(ref)`, `type(ref, text, submit)`, `select_option(ref, value)`, `press_key(key)` | Act on the page, let it finish its work, and return the new snapshot with any page errors. |
-| `evaluate(expression)` | Run JavaScript in the page and return its value. |
+| `snapshot(ref)` | Return the snapshot of the page as it is now, or of one element. A snapshot holds at most 1,000 elements and says when it stops short. |
+| `click(ref)`, `type(ref, text, submit)`, `select_option(ref, value)`, `press_key(key)` | Act on the page, let it finish its work, and return the new snapshot, followed by any page errors. |
+| `wait_for(text, seconds)` | Wait for content that arrives late, until the page shows the text or has nothing left to do. |
+| `evaluate(expression)` | Run JavaScript in the page and return its value, a Promise's once it resolves. |
 | `screenshot()` | Return the 1280 × 720 viewport as a PNG image. |
 
 A Go program embeds the same server with the `mcpserver` package and supplies the `Client`, so the transport and the permitted hostnames stay the caller's policy. Without `-hosts` the browser reaches nothing. [Server package](mcpserver/server.go) · [Tool tests](mcpserver/server_test.go)

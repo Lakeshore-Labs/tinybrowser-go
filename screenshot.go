@@ -46,7 +46,7 @@ func (c Client) render(ctx context.Context, html, address string, width, height 
 	}
 	// Offline snapshots capture the current document before future timers fire.
 	if address == "" {
-		err = session.wait(ctx, tab, 0)
+		_, err = session.wait(ctx, tab, 0)
 	} else {
 		err = session.Wait(ctx, tab)
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Lakeshore-Labs/tinybrowser-go"
 	"github.com/Lakeshore-Labs/tinybrowser-go/mcpserver"
@@ -31,7 +32,13 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "/about":
 		page = `<title>About</title><h1>About the shop</h1>`
 	case "/broken":
-		page = `<title>Broken</title><script>console.error("no stock", 3); throw new Error("boom")</script>`
+		page = `<title>Broken</title><h1>Broken</h1><script>console.error("no stock", 3, {left: 0}, null); throw new Error("boom")</script>`
+	case "/late":
+		page = `<title>Late</title><h1>Stock</h1><p id=stock>Counting</p><script>setTimeout(() => { stock.textContent = "Twelve left" }, 4000)</script>`
+	case "/keys":
+		page = `<title>Keys</title><input aria-label="Note" id=note><button>Save</button><p id=seen></p><script>note.addEventListener("keydown", e => { seen.textContent += e.key + " " })</script>`
+	case "/long":
+		page = `<title>Long</title><form aria-label="Checkout"><button type=button onclick="this.textContent='Paid'">Pay</button></form><ul>` + strings.Repeat(`<li><a href="/about">A book</a></li>`, 1500) + `</ul>`
 	}
 	s.documents.Add(1)
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(page)), Request: r}, nil
@@ -130,13 +137,104 @@ func TestARefOfALeftPageIsRefused(t *testing.T) {
 	}
 }
 
-func TestAPagesErrorsAreTold(t *testing.T) {
+func TestAPagesErrorsAreToldAfterTheSnapshot(t *testing.T) {
 	cs, _, _ := connect(t)
 	page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/broken"})
-	for _, want := range []string{"Console error: no stock 3", "Page error: Uncaught Error: boom"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the result lacks %q:\n%s", want, page)
+	if !strings.HasPrefix(page, "Page: Broken\n") {
+		t.Errorf("the result does not begin with the page:\n%s", page)
+	}
+	_, after, _ := strings.Cut(page, `heading "Broken"`)
+	for _, want := range []string{"Console error: no stock 3 Object null", "Page error: Uncaught Error: boom"} {
+		if !strings.Contains(after, want) {
+			t.Errorf("the result lacks %q after the snapshot:\n%s", want, page)
 		}
+	}
+}
+
+func TestWaitForReturnsWhenLateContentIsShown(t *testing.T) {
+	cs, _, _ := connect(t)
+	if page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/late"}); strings.Contains(page, "Twelve left") {
+		t.Fatalf("the page showed its late content at once:\n%s", page)
+	}
+	if page, res := call(t, cs, "wait_for", map[string]any{"text": "Twelve left"}); res.IsError || !strings.Contains(page, "- text: Twelve left") {
+		t.Errorf("after the wait: %q", page)
+	}
+	// Nothing is left to bring it, so the wait does not last its ten seconds.
+	began := time.Now()
+	said, res := call(t, cs, "wait_for", map[string]any{"text": "Sold out"})
+	if !res.IsError || !strings.Contains(said, "nothing left to do") || time.Since(began) > 5*time.Second {
+		t.Errorf("a wait for what never comes: %q after %s", said, time.Since(began))
+	}
+}
+
+func TestEvaluateReturnsAPromisesValue(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "navigate", map[string]any{"url": "http://shop.test/"})
+	for expression, want := range map[string]string{
+		`new Promise(done => setTimeout(() => done({sort: sort.value, options: 2}), 3000))`: `{"sort":"new","options":2}`,
+		`document.title`: "Orders",
+		`[1, "two"]`:     `[1,"two"]`,
+		`fetch("/about").then(r => r.text()).then(t => t.length > 0)`: "true",
+	} {
+		if got, res := call(t, cs, "evaluate", map[string]any{"expression": expression}); res.IsError || got != want {
+			t.Errorf("%s: %q, want %q", expression, got, want)
+		}
+	}
+	for expression, want := range map[string]string{
+		`Promise.reject(new Error("out of stock"))`: "Error: out of stock",
+		`missing.value`:         "ReferenceError",
+		`new Promise(() => {})`: "never settles",
+	} {
+		if said, res := call(t, cs, "evaluate", map[string]any{"expression": expression}); !res.IsError || !strings.Contains(said, want) {
+			t.Errorf("%s: %q, error %v, want an error with %q", expression, said, res.IsError, want)
+		}
+	}
+}
+
+func TestANamedKeyIsPressedNotTyped(t *testing.T) {
+	cs, _, _ := connect(t)
+	page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/keys"})
+	page, _ = call(t, cs, "type", map[string]any{"ref": ref(t, page, `textbox "Note"`), "text": "ab"})
+	pressed := []string{"Enter", "Escape", "Home", "End", "PageUp", "PageDown", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Insert", "Delete", "c", "Backspace", "Backspace"}
+	for _, key := range pressed {
+		var res *mcp.CallToolResult
+		if page, res = call(t, cs, "press_key", map[string]any{"key": key}); res.IsError {
+			t.Fatalf("%s: %s", key, page)
+		}
+	}
+	if !strings.Contains(page, "- text: "+strings.Join(pressed, " ")) {
+		t.Errorf("the page did not see the keys by their names:\n%s", page)
+	}
+	// The character was typed and the two Backspaces took it and the b: no key's name is in the field.
+	if !strings.Contains(page, `textbox "Note" [focused] [ref=`) || !strings.Contains(page, "]: a\n") {
+		t.Errorf("the field does not hold what the keys left:\n%s", page)
+	}
+	if said, res := call(t, cs, "press_key", map[string]any{"key": "Return"}); !res.IsError || !strings.Contains(said, `no key "Return"`) {
+		t.Errorf("an unknown key: %q, error %v", said, res.IsError)
+	}
+	// Tab is a key too: it moves the focus on.
+	if page, _ = call(t, cs, "press_key", map[string]any{"key": "Tab"}); strings.Contains(page, `textbox "Note" [focused]`) {
+		t.Errorf("Tab left the focus in the field:\n%s", page)
+	}
+}
+
+func TestALongPagesSnapshotStopsAndAnElementsIsItsOwn(t *testing.T) {
+	cs, _, _ := connect(t)
+	page, _ := call(t, cs, "navigate", map[string]any{"url": "http://shop.test/long"})
+	if lines := strings.Count(page, "\n"); lines > 1010 || !strings.Contains(page, "The snapshot stops here") {
+		t.Errorf("a page of 1500 links gave %d lines, the last: %q", lines, page[max(0, len(page)-200):])
+	}
+	list := ref(t, page, "- list ")
+	form, _ := call(t, cs, "snapshot", map[string]any{"ref": ref(t, page, `form "Checkout"`)})
+	if !strings.Contains(form, `button "Pay"`) || strings.Contains(form, "A book") || strings.Contains(form, "stops here") {
+		t.Errorf("the form's own snapshot:\n%s", form)
+	}
+	// A ref of the page's snapshot is still good after an element's.
+	if said, res := call(t, cs, "snapshot", map[string]any{"ref": list}); res.IsError {
+		t.Errorf("the list's snapshot after the form's: %s", said)
+	}
+	if page, _ = call(t, cs, "click", map[string]any{"ref": ref(t, form, `button "Pay"`)}); !strings.Contains(page, `button "Paid"`) {
+		t.Errorf("the click on the form's button:\n%s", page[:min(len(page), 400)])
 	}
 }
 

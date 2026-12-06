@@ -59,47 +59,55 @@ func (s *Session) Close(ctx context.Context) error {
 // running ready page tasks. It returns when the tab is idle or only future
 // timers remain after a short settling period. The deadline is at most 30s.
 func (s *Session) Wait(ctx context.Context, tab browser.Tab) error {
-	return s.wait(ctx, tab, 2*time.Second)
+	_, err := s.wait(ctx, tab, 2*time.Second)
+	return err
 }
 
-func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duration) error {
+// WaitFor advances a tab as Wait does, for as long as settle while the page
+// still has timers to run. It reports whether the tab went idle: an idle page
+// has no request or timer left, so it changes only on new input.
+func (s *Session) WaitFor(ctx context.Context, tab browser.Tab, settle time.Duration) (idle bool, err error) {
+	return s.wait(ctx, tab, settle)
+}
+
+func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duration) (idle bool, err error) {
 	if !s.Owns(tab) {
-		return errors.New("TinyBrowser: tab belongs to a different session")
+		return false, errors.New("TinyBrowser: tab belongs to a different session")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	owner, err := tab.Owner(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	settle := time.Now().Add(timers)
 	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return false, err
 		}
 		if i := s.host.next(owner); i >= 0 {
 			req := s.host.pending[i]
 			s.host.pending = slices.Delete(s.host.pending, i, i+1)
 			if _, err := s.CompleteFetch(ctx, req.ID, s.host.exchange(ctx, req)); err != nil {
-				return err
+				return false, err
 			}
 		}
 		delay, err := tab.Step(ctx)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if s.host.next(owner) >= 0 {
 			continue
 		}
 		if delay == nil || (*delay > 0 && time.Now().After(settle)) {
-			return nil
+			return delay == nil, nil
 		}
 		if *delay > 0 {
 			timer := time.NewTimer(time.Duration(min(*delay, 50)) * time.Millisecond)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return ctx.Err()
+				return false, ctx.Err()
 			case <-timer.C:
 			}
 		}
