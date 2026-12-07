@@ -130,7 +130,7 @@ go install github.com/Lakeshore-Labs/tinybrowser-go/cmd/tinybrowser-mcp@latest
 tinybrowser-mcp -hosts example.org
 ```
 
-The tools are Playwright MCP's, with its names and arguments, so an agent that knows Playwright MCP knows them.
+The tools are a subset of Playwright MCP's, with its names and arguments, so an agent that knows Playwright MCP knows them. Not supported: Playwright's other tools (such as back, hover, tabs and console), `doubleClick`, `button` and `modifiers` on a click, more than one value on a select, `target` on `browser_evaluate`, and `fullPage`, `type` and `filename` on a screenshot.
 
 | Tool | Result |
 | --- | --- |

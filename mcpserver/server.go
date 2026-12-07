@@ -93,7 +93,7 @@ type (
 	waitInput struct {
 		Text     string  `json:"text,omitempty" jsonschema:"The text to wait for"`
 		TextGone string  `json:"textGone,omitempty" jsonschema:"The text to wait for to disappear"`
-		Time     float64 `json:"time,omitempty" jsonschema:"The longest to wait, in seconds: 10 when omitted, 60 at most. Without text or textGone the wait ends sooner when the page has nothing left to do."`
+		Time     float64 `json:"time,omitempty" jsonschema:"The time to wait in seconds, at most 60. When combined with text or textGone, serves as a timeout for them (10 when omitted). Without any of the three the wait ends when the page has nothing left to do."`
 	}
 	evaluateInput struct {
 		Function string `json:"function" jsonschema:"() => { /* code */ }, or an expression"`
@@ -143,8 +143,9 @@ func (b *Browser) Server() *mcp.Server {
 		func(ctx context.Context, req *mcp.CallToolRequest, in evaluateInput) (*mcp.CallToolResult, any, error) {
 			var value any
 			res, _, err := tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
-				text, err := b.session.Evaluate(ctx, b.tab, `(async () => { const f = (`+in.Function+`
-); return JSON.stringify(typeof f === "function" ? await f() : await f) ?? "null" })()`)
+				// The caller's code is an argument, not in any binding's scope, so it sees the page's own names.
+				text, err := b.session.Evaluate(ctx, b.tab, `(async v => JSON.stringify(await (typeof v === "function" ? v() : v)) ?? "null")((`+in.Function+`
+))`)
 				if err != nil {
 					return "", err
 				}
@@ -190,8 +191,8 @@ func (b *Browser) held(ctx context.Context) (context.Context, error) {
 	return context.WithoutCancel(ctx), nil
 }
 
-// tool is a tool whose answer is the text do returns, followed by the errors the page has logged since the last
-// answer, so the first lines are always the tool's own.
+// tool is a tool whose answer is the text do returns and, in a second content item, the errors the page has logged
+// since the last answer.
 func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.ToolHandlerFor[In, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		ctx, err := b.held(ctx)
@@ -210,11 +211,12 @@ func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.
 		if refused := b.session.Refused(); len(refused) > 0 {
 			b.logged = append(b.logged, "Not loaded: the page asked for hosts this browser may not reach: "+strings.Join(refused, ", "))
 		}
+		content := []mcp.Content{&mcp.TextContent{Text: text}}
 		if len(b.logged) > 0 {
-			text = strings.TrimSuffix(text, "\n") + "\n" + strings.Join(b.logged, "\n")
+			content = append(content, &mcp.TextContent{Text: strings.Join(b.logged, "\n")})
 			b.logged = nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
+		return &mcp.CallToolResult{Content: content}, nil, nil
 	}
 }
 
@@ -291,19 +293,22 @@ func (b *Browser) navigate(ctx context.Context, address string) error {
 
 // node is the element in names: by its ref, one of the page's snapshots', or by its selector, the first the page
 // has now.
-// node is the element target names: a ref of the page's snapshots, or else the first match of a CSS selector.
+// node is the element target names: a ref of the page's snapshots, or else the one element a CSS selector matches.
 func (b *Browser) node(ctx context.Context, in element) (browser.NodeHandle, error) {
 	if handle, ok := b.refs[in.Target]; ok {
 		return handle, nil
 	}
-	found, err := browser.Unwrap(b.tab.QuerySelector(ctx, nil, in.Target))
+	found, err := browser.Unwrap(b.tab.QuerySelectorAll(ctx, nil, in.Target))
 	if err != nil {
 		return browser.NodeHandle{}, fmt.Errorf("%q is no ref of the page's snapshots and no selector: take a new browser_snapshot (%w)", in.Target, err)
 	}
-	if found == nil {
+	switch len(found) {
+	case 0:
 		return browser.NodeHandle{}, fmt.Errorf("no element is %q: take a new browser_snapshot", in.Target)
+	case 1:
+		return found[0], nil
 	}
-	return *found, nil
+	return browser.NodeHandle{}, fmt.Errorf("%d elements match %q: name one by its ref or a selector that matches it alone", len(found), in.Target)
 }
 
 // fresh tells the caller what to do about an element that has gone since the snapshot.
@@ -393,8 +398,9 @@ func (b *Browser) pressKey(ctx context.Context, name string) error {
 	return b.input(ctx, browser.InputEventKeyDown(key), browser.InputEventKeyUp(key))
 }
 
-// waitFor advances the page until it shows in.Text and no longer shows in.TextGone, or, without either, until it
-// has nothing left to do.
+// waitFor advances the page as Playwright MCP's wait does: until it shows in.Text or no longer shows in.TextGone,
+// whichever comes first, within in.Time; for in.Time alone, for that long; without any, until it has nothing left
+// to do.
 func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
 	limit := time.Duration(min(in.Time, 60) * float64(time.Second))
 	if limit <= 0 {
@@ -412,14 +418,21 @@ func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
 			if err != nil {
 				return err
 			}
-			if strings.Contains(shown, in.Text) && (in.TextGone == "" || !strings.Contains(shown, in.TextGone)) {
+			if in.Text != "" && strings.Contains(shown, in.Text) || in.TextGone != "" && !strings.Contains(shown, in.TextGone) {
 				return nil
 			}
 		}
 		late := !time.Now().Before(until)
 		switch {
-		case !text && (idle || late):
+		case !text && (late || idle && in.Time == 0):
 			return nil
+		case !text && idle:
+			// A page with nothing to do is waited on for the time asked, as Playwright's wait for time is.
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Until(until)):
+			}
 		case idle:
 			return errors.New("the page does not show what was waited for and has nothing left to do")
 		case late:

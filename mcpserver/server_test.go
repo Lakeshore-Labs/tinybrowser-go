@@ -366,4 +366,33 @@ func TestEvaluateAnswersWithStructuredContent(t *testing.T) {
 	if got, _ := json.Marshal(res.StructuredContent); string(got) != `{"result":["Newest","Oldest"]}` {
 		t.Errorf("structured content: %s", got)
 	}
+	// The page's own names are its own, and what it logs is not in the value's text.
+	call(t, cs, "browser_evaluate", map[string]any{"function": "window.f = () => 7"})
+	_, res = call(t, cs, "browser_evaluate", map[string]any{"function": "(console.error('noted'), f())"})
+	if value := res.Content[0].(*mcp.TextContent).Text; res.IsError || value != "7" || len(res.Content) != 2 {
+		t.Errorf("the page's f, logging: %q, %d content items, error %v", value, len(res.Content), res.IsError)
+	}
+}
+
+// A wait for time alone lasts that time, and a wait for text and textGone ends at the first of the two.
+func TestWaitForTimeAndForEitherText(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/about"})
+	began := time.Now()
+	if _, res := call(t, cs, "browser_wait_for", map[string]any{"time": 2}); res.IsError || time.Since(began) < 2*time.Second {
+		t.Errorf("a wait of two seconds on an idle page: %s, error %v", time.Since(began), res.IsError)
+	}
+	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/late"})
+	if page, res := call(t, cs, "browser_wait_for", map[string]any{"text": "Sold out", "textGone": "Counting"}); res.IsError || !strings.Contains(page, "Twelve left") {
+		t.Errorf("a wait for either: %q, error %v", page, res.IsError)
+	}
+}
+
+// A selector names one element: one that matches several is refused, not taken at its first match.
+func TestASelectorOfSeveralElementsIsRefused(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/"})
+	if said, res := call(t, cs, "browser_click", map[string]any{"target": "option"}); !res.IsError || !strings.Contains(said, "2 elements match") {
+		t.Errorf("a click on two options: %q, error %v", said, res.IsError)
+	}
 }
