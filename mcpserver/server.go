@@ -459,7 +459,21 @@ func (b *Browser) waitFor(ctx, caller context.Context, in waitInput) error {
 	waiting, stop := context.WithDeadline(caller, until)
 	defer stop()
 	text := in.Text != "" || in.TextGone != ""
+	shows := func() (bool, error) {
+		shown, err := browser.Unwrap(b.tab.Text(ctx))
+		if err != nil {
+			return false, err
+		}
+		// As Playwright's getByText matches a string: whitespace collapsed, case ignored.
+		shown = plain(shown)
+		return in.Text != "" && strings.Contains(shown, plain(in.Text)) || in.TextGone != "" && !strings.Contains(shown, plain(in.TextGone)), nil
+	}
 	for {
+		if text { // the page as it is, before it is advanced
+			if met, err := shows(); err != nil || met {
+				return err
+			}
+		}
 		idle, err := b.session.WaitFor(waiting, b.tab, min(250*time.Millisecond, max(time.Until(until), 0)))
 		switch {
 		case caller.Err() != nil:
@@ -469,14 +483,8 @@ func (b *Browser) waitFor(ctx, caller context.Context, in waitInput) error {
 		}
 		late := !time.Now().Before(until)
 		if text {
-			shown, err := browser.Unwrap(b.tab.Text(ctx))
-			if err != nil {
+			if met, err := shows(); err != nil || met {
 				return err
-			}
-			// As Playwright's getByText matches a string: whitespace collapsed, case ignored.
-			shown = plain(shown)
-			if in.Text != "" && strings.Contains(shown, plain(in.Text)) || in.TextGone != "" && !strings.Contains(shown, plain(in.TextGone)) {
-				return nil
 			}
 		}
 		switch {

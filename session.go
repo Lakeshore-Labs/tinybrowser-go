@@ -77,7 +77,7 @@ func (s *Session) Close(ctx context.Context) error {
 // timers remain after a short settling period. A page still working after 30s
 // is [ErrBusy]: the tab is as far as it got, and another Wait takes it further.
 func (s *Session) Wait(ctx context.Context, tab browser.Tab) error {
-	_, err := s.wait(ctx, tab, 2*time.Second)
+	_, err := s.wait(ctx, tab, 2*time.Second, false)
 	return err
 }
 
@@ -86,18 +86,26 @@ var ErrBusy = errors.New("TinyBrowser: the page is still working after 30s")
 
 // WaitFor advances a tab as Wait does, for as long as settle while the page
 // still has timers to run. It reports whether the tab went idle: an idle page
-// has no request or timer left, so it changes only on new input.
+// has no request or timer left, so it changes only on new input. ctx's end
+// stops it between the engine's turns: a turn begun, and a request the page
+// made, finish, so the session can be used again.
 func (s *Session) WaitFor(ctx context.Context, tab browser.Tab, settle time.Duration) (idle bool, err error) {
-	return s.wait(ctx, tab, settle)
+	return s.wait(ctx, tab, settle, true)
 }
 
-func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duration) (idle bool, err error) {
+// wait advances tab. A detached wait runs each engine turn and each request on a context ctx's end does not cancel,
+// and checks ctx between them; any other runs them on ctx.
+func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duration, detached bool) (idle bool, err error) {
 	if !s.Owns(tab) {
 		return false, errors.New("TinyBrowser: tab belongs to a different session")
 	}
-	// The limit and ctx are checked between the engine's turns, each of which the engine bounds itself. A turn runs
-	// on turn, which ctx's end does not cut short: the engine does not run again after a turn ended part way.
-	turn := context.WithoutCancel(ctx)
+	// The limit and ctx are checked between the engine's turns, each of which the engine bounds itself. A detached
+	// turn runs on turn, which ctx's end does not cut short: the engine does not run again after a turn ended part
+	// way.
+	turn := ctx
+	if detached {
+		turn = context.WithoutCancel(ctx)
+	}
 	busy := time.Now().Add(30 * time.Second)
 	owner, err := tab.Owner(turn)
 	if err != nil {
@@ -114,7 +122,7 @@ func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duratio
 		if i := s.host.next(owner); i >= 0 {
 			req := s.host.pending[i]
 			s.host.pending = slices.Delete(s.host.pending, i, i+1)
-			if _, err := s.CompleteFetch(turn, req.ID, s.host.exchange(ctx, req)); err != nil {
+			if _, err := s.CompleteFetch(turn, req.ID, s.host.exchange(turn, req)); err != nil {
 				return false, err
 			}
 		}
