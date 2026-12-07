@@ -46,6 +46,8 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 		page = `<title>Styled</title><h1>Styled</h1><script src="https://cdn.test/app.js"></script>`
 	case "/working":
 		page = `<title>Working</title><h1>Working</h1><script>for (let i = 0; i < 3e7; i++);</script>`
+	case "/spin":
+		page = `<title>Spin</title><h1>Spin</h1><script>const spin = () => setTimeout(spin, 0); spin()</script>`
 	case "/down":
 		return nil, errors.New("connection refused")
 	}
@@ -391,6 +393,19 @@ func TestACancelledWaitReleasesTheTab(t *testing.T) {
 	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "browser_wait_for", Arguments: map[string]any{"time": 30}})
 	if _, res := call(t, cs, "browser_snapshot", nil); res.IsError || time.Since(began) > 10*time.Second {
 		t.Errorf("a snapshot after a cancelled wait came after %s, error %v", time.Since(began), res.IsError)
+	}
+}
+
+// A wait on a page that never rests is given up between the engine's turns when its caller gives it up.
+func TestACancelledWaitOnABusyPageReleasesTheTab(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/spin"})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "browser_wait_for", Arguments: map[string]any{"text": "never", "time": 30}})
+	if _, res := call(t, cs, "browser_evaluate", map[string]any{"function": "1"}); res.IsError || time.Since(began) > 10*time.Second {
+		t.Errorf("a call after a cancelled wait on a busy page came after %s, error %v", time.Since(began), res.IsError)
 	}
 }
 

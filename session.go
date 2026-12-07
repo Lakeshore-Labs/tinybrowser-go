@@ -93,10 +93,11 @@ func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duratio
 	if !s.Owns(tab) {
 		return false, errors.New("TinyBrowser: tab belongs to a different session")
 	}
-	// The limit is checked between the engine's turns, each of which the engine bounds itself. A deadline on the
-	// context would end a turn part way, and the engine does not run again after that.
+	// The limit and ctx are checked between the engine's turns, each of which the engine bounds itself. A turn runs
+	// on turn, which ctx's end does not cut short: the engine does not run again after a turn ended part way.
+	turn := context.WithoutCancel(ctx)
 	busy := time.Now().Add(30 * time.Second)
-	owner, err := tab.Owner(ctx)
+	owner, err := tab.Owner(turn)
 	if err != nil {
 		return false, err
 	}
@@ -111,11 +112,11 @@ func (s *Session) wait(ctx context.Context, tab browser.Tab, timers time.Duratio
 		if i := s.host.next(owner); i >= 0 {
 			req := s.host.pending[i]
 			s.host.pending = slices.Delete(s.host.pending, i, i+1)
-			if _, err := s.CompleteFetch(ctx, req.ID, s.host.exchange(ctx, req)); err != nil {
+			if _, err := s.CompleteFetch(turn, req.ID, s.host.exchange(ctx, req)); err != nil {
 				return false, err
 			}
 		}
-		delay, err := tab.Step(ctx)
+		delay, err := tab.Step(turn)
 		if err != nil {
 			return false, err
 		}

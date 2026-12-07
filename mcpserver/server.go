@@ -104,9 +104,9 @@ type (
 		Key string `json:"key" jsonschema:"Name of the key to press or a character to generate: one character, or a key by its KeyboardEvent.key name: Enter, Tab, Escape, Backspace, Delete, Insert, Home, End, PageUp, PageDown, ArrowLeft, ArrowRight, ArrowUp or ArrowDown."`
 	}
 	waitInput struct {
-		Text     string  `json:"text,omitempty" jsonschema:"The text to wait for"`
-		TextGone string  `json:"textGone,omitempty" jsonschema:"The text to wait for to disappear"`
-		Time     float64 `json:"time,omitempty" jsonschema:"The time to wait in seconds, at most 60. When combined with text or textGone, serves as a timeout for them (10 when omitted). Without any of the three the wait ends when the page has nothing left to do."`
+		Text     string   `json:"text,omitempty" jsonschema:"The text to wait for"`
+		TextGone string   `json:"textGone,omitempty" jsonschema:"The text to wait for to disappear"`
+		Time     *float64 `json:"time,omitempty" jsonschema:"The time to wait in seconds, at most 60. When combined with text or textGone, serves as a timeout for them (10 when omitted). Without any of the three the wait ends when the page has nothing left to do."`
 	}
 	evaluateInput struct {
 		Function string `json:"function" jsonschema:"() => { /* code */ }, or an expression"`
@@ -446,24 +446,23 @@ func (b *Browser) pressKey(ctx context.Context, name string) error {
 // whichever comes first, within in.Time; for in.Time alone, for that long; without any, until it has nothing left
 // to do. The engine runs on ctx, which outlives the call; caller's end stops a wait between engine turns.
 func (b *Browser) waitFor(ctx, caller context.Context, in waitInput) error {
-	if in.Time < 0 {
-		return errors.New("time is a number of seconds, not negative")
-	}
-	limit := time.Duration(min(in.Time, 60) * float64(time.Second))
-	if limit <= 0 {
-		limit = 10 * time.Second
+	limit := 10 * time.Second
+	if in.Time != nil {
+		if *in.Time < 0 {
+			return errors.New("time is a number of seconds, not negative")
+		}
+		limit = time.Duration(min(*in.Time, 60) * float64(time.Second))
 	}
 	until := time.Now().Add(limit)
 	text := in.Text != "" || in.TextGone != ""
 	for {
-		if err := caller.Err(); err != nil {
-			return err
-		}
-		idle, err := b.session.WaitFor(ctx, b.tab, 250*time.Millisecond)
+		// The session checks caller between the engine's turns and finishes a turn begun.
+		idle, err := b.session.WaitFor(caller, b.tab, min(250*time.Millisecond, max(time.Until(until), 0)))
 		if err != nil && !errors.Is(err, tinybrowser.ErrBusy) {
 			return err
 		}
-		if text {
+		late := !time.Now().Before(until)
+		if text && !late {
 			shown, err := browser.Unwrap(b.tab.Text(ctx))
 			if err != nil {
 				return err
@@ -474,9 +473,8 @@ func (b *Browser) waitFor(ctx, caller context.Context, in waitInput) error {
 				return nil
 			}
 		}
-		late := !time.Now().Before(until)
 		switch {
-		case !text && (late || idle && in.Time == 0):
+		case !text && (late || idle && in.Time == nil):
 			return nil
 		case !text && idle:
 			// A page with nothing to do is waited on for the time asked, as Playwright's wait for time is.
