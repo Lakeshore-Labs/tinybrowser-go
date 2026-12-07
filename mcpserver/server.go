@@ -141,7 +141,7 @@ func (b *Browser) Server() *mcp.Server {
 		}))
 	mcp.AddTool(server, &mcp.Tool{Name: "browser_evaluate", Description: "Evaluate JavaScript on the page: a function, called with no argument, or an expression. Its value, a Promise's once it resolves, is the answer as JSON and as structured content. The page's HTML is document.documentElement.outerHTML."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in evaluateInput) (*mcp.CallToolResult, any, error) {
-			var value any
+			var value json.RawMessage
 			res, _, err := tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
 				// The caller's code is an argument, not in any binding's scope, so it sees the page's own names.
 				text, err := b.session.Evaluate(ctx, b.tab, `(async v => JSON.stringify(await (typeof v === "function" ? v() : v)) ?? "null")((`+in.Function+`
@@ -149,7 +149,12 @@ func (b *Browser) Server() *mcp.Server {
 				if err != nil {
 					return "", err
 				}
-				return text, json.Unmarshal([]byte(text), &value)
+				// The value as JSON.stringify spelled it, so the text and the structured content are the same JSON.
+				value = json.RawMessage(text)
+				if !json.Valid(value) {
+					return "", fmt.Errorf("the value is not JSON: %s", text)
+				}
+				return text, nil
 			})(ctx, req, in)
 			if err != nil {
 				return nil, nil, err
@@ -402,6 +407,9 @@ func (b *Browser) pressKey(ctx context.Context, name string) error {
 // whichever comes first, within in.Time; for in.Time alone, for that long; without any, until it has nothing left
 // to do.
 func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
+	if in.Time < 0 {
+		return errors.New("time is a number of seconds, not negative")
+	}
 	limit := time.Duration(min(in.Time, 60) * float64(time.Second))
 	if limit <= 0 {
 		limit = 10 * time.Second
@@ -418,7 +426,9 @@ func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
 			if err != nil {
 				return err
 			}
-			if in.Text != "" && strings.Contains(shown, in.Text) || in.TextGone != "" && !strings.Contains(shown, in.TextGone) {
+			// As Playwright's getByText matches a string: whitespace collapsed, case ignored.
+			shown = plain(shown)
+			if in.Text != "" && strings.Contains(shown, plain(in.Text)) || in.TextGone != "" && !strings.Contains(shown, plain(in.TextGone)) {
 				return nil
 			}
 		}
@@ -569,3 +579,6 @@ func (b *Browser) snapshot(ctx context.Context, root *browser.NodeHandle) (strin
 	}
 	return out.String(), nil
 }
+
+// plain is text as Playwright compares it: its words, one space apart, in lower case.
+func plain(text string) string { return strings.ToLower(strings.Join(strings.Fields(text), " ")) }

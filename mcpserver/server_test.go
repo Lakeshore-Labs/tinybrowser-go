@@ -383,7 +383,7 @@ func TestWaitForTimeAndForEitherText(t *testing.T) {
 		t.Errorf("a wait of two seconds on an idle page: %s, error %v", time.Since(began), res.IsError)
 	}
 	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/late"})
-	if page, res := call(t, cs, "browser_wait_for", map[string]any{"text": "Sold out", "textGone": "Counting"}); res.IsError || !strings.Contains(page, "Twelve left") {
+	if page, res := call(t, cs, "browser_wait_for", map[string]any{"text": "Sold out", "textGone": "counting"}); res.IsError || !strings.Contains(page, "Twelve left") {
 		t.Errorf("a wait for either: %q, error %v", page, res.IsError)
 	}
 }
