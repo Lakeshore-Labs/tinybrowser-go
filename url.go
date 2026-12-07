@@ -51,7 +51,7 @@ func (f *pageFetch) exchange(ctx context.Context, data browser.FetchRequest) wit
 	if err != nil || !webURL(address) {
 		return failure(browser.FetchErrorConnect)
 	}
-	if !slices.ContainsFunc(f.hosts, func(host string) bool { return strings.EqualFold(host, address.Hostname()) }) {
+	if !slices.ContainsFunc(f.hosts, func(host string) bool { return host == "*" || strings.EqualFold(host, address.Hostname()) }) {
 		f.refuse(address.Hostname())
 		return failure(browser.FetchErrorConnect)
 	}

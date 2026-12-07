@@ -52,12 +52,16 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(page)), Request: r}, nil
 }
 
-// connect is an agent's session with a browser that reaches shop.test alone, served by the site returned.
-func connect(t *testing.T) (*mcp.ClientSession, *mcpserver.Browser, *site) {
+// connect is an agent's session with a browser that reaches hosts, shop.test alone without them, served by the
+// site returned.
+func connect(t *testing.T, hosts ...string) (*mcp.ClientSession, *mcpserver.Browser, *site) {
 	t.Helper()
 	ctx := t.Context()
 	served := &site{}
-	b := mcpserver.New(tinybrowser.Client{Transport: served}, "shop.test")
+	if len(hosts) == 0 {
+		hosts = []string{"shop.test"}
+	}
+	b := mcpserver.New(tinybrowser.Client{Transport: served}, hosts...)
 	t.Cleanup(func() { _ = b.Close(ctx) })
 	clientT, serverT := mcp.NewInMemoryTransports()
 	if _, err := b.Server().Connect(ctx, serverT, nil); err != nil {
@@ -295,6 +299,13 @@ func TestAHostNotGivenIsNotReached(t *testing.T) {
 	said, res := call(t, cs, "navigate", map[string]any{"url": "http://elsewhere.test/"})
 	if !res.IsError || !strings.Contains(said, "did not load") || served.documents.Load() != 0 {
 		t.Errorf("another host: %q, error %v, %d documents", said, res.IsError, served.documents.Load())
+	}
+}
+
+func TestAWildcardHostReachesEveryHost(t *testing.T) {
+	cs, _, _ := connect(t, "*")
+	if page, res := call(t, cs, "navigate", map[string]any{"url": "http://elsewhere.test/about"}); res.IsError || !strings.Contains(page, "Page: About") {
+		t.Errorf("another host: %q", page)
 	}
 }
 
