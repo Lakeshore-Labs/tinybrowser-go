@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ type Browser struct {
 	tab     browser.Tab
 	refs    map[string]browser.NodeHandle // the elements of the snapshots of the page
 	logged  []string                      // the page's errors not yet told
-	used    time.Time                     // when the last call took the tab
+	used    time.Time                     // when the last call gave the tab back
 }
 
 // New is a browser that reaches only hosts, through client's transport, as [tinybrowser.Client.Open] describes.
@@ -59,7 +60,7 @@ func (b *Browser) Close(ctx context.Context) error {
 	return b.CloseIdle(ctx, 0)
 }
 
-// CloseIdle is Close, if no call has taken the tab for idle: a host that releases an unused engine calls it from
+// CloseIdle is Close, if no call has used the tab for idle: a host that releases an unused engine calls it from
 // time to time, and a call under way or just made keeps the tab.
 func (b *Browser) CloseIdle(ctx context.Context, idle time.Duration) error {
 	b.mu.Lock()
@@ -145,7 +146,7 @@ func (b *Browser) Server() *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			defer b.mu.Unlock()
+			defer b.release()
 			if b.session == nil {
 				return nil, nil, errNoPage
 			}
@@ -165,7 +166,7 @@ func (b *Browser) Server() *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			defer b.mu.Unlock()
+			defer b.release()
 			if b.session == nil {
 				return nil, nil, errNoPage
 			}
@@ -184,7 +185,7 @@ func (b *Browser) Server() *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			defer b.mu.Unlock()
+			defer b.release()
 			if b.session == nil {
 				return nil, nil, errNoPage
 			}
@@ -197,6 +198,9 @@ func (b *Browser) Server() *mcp.Server {
 	return server
 }
 
+// snapshotRef is how a snapshot names an element (snapshot).
+var snapshotRef = regexp.MustCompile(`^e[0-9]+$`)
+
 var errNoPage = errors.New("no page is open: call browser_navigate first")
 
 // held takes the tab for one call, which unlocks it. The engine does not run again after a call of it is cut
@@ -208,8 +212,13 @@ func (b *Browser) held(ctx context.Context) (context.Context, error) {
 		b.mu.Unlock()
 		return nil, err
 	}
-	b.used = time.Now()
 	return context.WithoutCancel(ctx), nil
+}
+
+// release gives the tab back at the end of a call, which is when the tab was last used.
+func (b *Browser) release() {
+	b.used = time.Now()
+	b.mu.Unlock()
 }
 
 // tool is a tool whose answer is the text do returns, reported.
@@ -219,7 +228,7 @@ func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.
 		if err != nil {
 			return nil, nil, err
 		}
-		defer b.mu.Unlock()
+		defer b.release()
 		if _, opens := any(in).(navigateInput); !opens && b.session == nil {
 			return nil, nil, errNoPage
 		}
@@ -322,6 +331,9 @@ func (b *Browser) navigate(ctx context.Context, address string) error {
 func (b *Browser) node(ctx context.Context, in element) (browser.NodeHandle, error) {
 	if handle, ok := b.refs[in.Target]; ok {
 		return handle, nil
+	}
+	if snapshotRef.MatchString(in.Target) { // a ref of a page gone, not a selector of an element named e42
+		return browser.NodeHandle{}, fmt.Errorf("no element %q in the page's snapshots: take a new browser_snapshot", in.Target)
 	}
 	found, err := browser.Unwrap(b.tab.QuerySelectorAll(ctx, nil, in.Target))
 	if err != nil {
@@ -437,6 +449,9 @@ func (b *Browser) waitFor(ctx, caller context.Context, in waitInput) error {
 	until := time.Now().Add(limit)
 	text := in.Text != "" || in.TextGone != ""
 	for {
+		if err := caller.Err(); err != nil {
+			return err
+		}
 		idle, err := b.session.WaitFor(ctx, b.tab, 250*time.Millisecond)
 		if err != nil && !errors.Is(err, tinybrowser.ErrBusy) {
 			return err
