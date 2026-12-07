@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -122,17 +124,25 @@ func TestWaitCompletesOnlyTheRequestedTabsNetworkWork(t *testing.T) {
 	}
 }
 
-type countingTransport struct{ calls int }
-
-func (c *countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	c.calls++
-	return nil, io.EOF
-}
-
-// An address cannot grant itself every host: its hostname "*" is no hostname.
-func TestRenderURLRefusesAStarHostname(t *testing.T) {
-	transport := &countingTransport{}
-	if _, err := (Client{Transport: transport}).RenderURL(context.Background(), "http://*/", 64, 64); err == nil || transport.calls != 0 {
-		t.Errorf("RenderURL(http://*/): %v, %d requests", err, transport.calls)
+// With AnyHost every request reaches the transport, whatever its host, and none is refused.
+func TestAnyHostSendsEveryRequestToTheTransport(t *testing.T) {
+	var asked []string
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.Host)
+		page := `<script src="https://cdn.test/paint.js"></script>`
+		if r.URL.Host == "cdn.test" {
+			page = `document.body.style.background = "#0000ff"`
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(page)), Request: r}, nil
+	})
+	if _, err := (Client{Transport: transport, AnyHost: true}).RenderURL(t.Context(), "https://shop.test/", 32, 32); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(asked, "cdn.test") {
+		t.Errorf("the transport was asked for %v, not cdn.test", asked)
 	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

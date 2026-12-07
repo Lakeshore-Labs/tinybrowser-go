@@ -11,6 +11,7 @@ import (
 
 type pageFetch struct {
 	hosts   []string
+	anyHost bool     // every host is permitted: Client.AnyHost
 	refused []string // hostnames asked for and not among hosts, each once, until Session.Refused takes them
 	pending []browser.FetchRequest
 	client  http.Client
@@ -18,7 +19,7 @@ type pageFetch struct {
 }
 
 func (f *pageFetch) StartFetch(_ context.Context, req browser.FetchRequest) (bool, error) {
-	if len(f.hosts) == 0 {
+	if len(f.hosts) == 0 && !f.anyHost {
 		if address, err := url.Parse(req.URL); err == nil {
 			f.refuse(address.Hostname())
 		}
