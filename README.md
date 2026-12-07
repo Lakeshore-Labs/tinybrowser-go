@@ -130,14 +130,16 @@ go install github.com/Lakeshore-Labs/tinybrowser-go/cmd/tinybrowser-mcp@latest
 tinybrowser-mcp -hosts example.org
 ```
 
+The tools are Playwright MCP's, with its names and arguments, so an agent that knows Playwright MCP knows them.
+
 | Tool | Result |
 | --- | --- |
-| `navigate(url)` | Open an address and return the page's snapshot. |
-| `snapshot(ref or selector)` | Return the snapshot of the page as it is now, or of one element. A snapshot holds at most 1,000 elements and says when it stops short. |
-| `click`, `type(text, submit)`, `select_option(value)`, `press_key(key)` | Act on an element named by its ref or by a CSS selector, let the page finish its work, and return the new snapshot. |
-| `wait_for(text, seconds)` | Wait for content that arrives late, until the page shows the text or has nothing left to do. |
-| `evaluate(expression)` | Run JavaScript in the page and return its value, a Promise's once it resolves. |
-| `screenshot()` | Return the 1280 × 720 viewport as a PNG image. |
+| `browser_navigate(url)` | Open an address and return the page's snapshot. |
+| `browser_snapshot(target)` | Return the snapshot of the page as it is now, or of one element. A snapshot holds at most 1,000 elements and says when it stops short. |
+| `browser_click(target)`, `browser_type(target, text, submit)`, `browser_select_option(target, values)`, `browser_press_key(key)` | Act on an element, its `target` a ref from a snapshot or a CSS selector, let the page finish its work, and return the new snapshot. |
+| `browser_wait_for(text, textGone, time)` | Wait for content that arrives late, until the page shows the text or has nothing left to do. |
+| `browser_evaluate(function)` | Run JavaScript in the page and return its value as JSON and as structured content, a Promise's once it resolves. |
+| `browser_take_screenshot()` | Return the 1280 × 720 viewport as a PNG image. |
 
 After a snapshot come the errors the page logged and the hosts it asked for that the browser may not reach, so a page that looks broken says why.
 

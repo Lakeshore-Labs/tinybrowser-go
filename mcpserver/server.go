@@ -3,7 +3,7 @@
 // and its page state stay alive between calls. A call that has begun finishes even if its caller cancels it, within
 // the engine's own limits, about a minute at most: the engine does not run again once a call of it is cut short.
 //
-// The tools follow the snapshot-and-reference pattern of Playwright's MCP server: every result that changes the
+// The tools are Playwright MCP's, by name and argument, and follow its snapshot-and-reference pattern: every result that changes the
 // page ends with a fresh snapshot, and each control in it carries a ref an action takes.
 package mcpserver
 
@@ -69,31 +69,38 @@ type (
 	navigateInput struct {
 		URL string `json:"url" jsonschema:"The absolute http or https address to open."`
 	}
-	// element names one element of the page, by its ref or by a selector.
+	// element names one element of the page, as Playwright's MCP server does: target is a ref from a snapshot or a
+	// CSS selector, and element describes it for a person who approves the call.
 	element struct {
-		Ref      string `json:"ref,omitempty" jsonschema:"The element's ref, from a snapshot."`
-		Selector string `json:"selector,omitempty" jsonschema:"A CSS selector, in place of a ref: its first match in the page. It reaches an element no snapshot shows."`
+		Target  string `json:"target" jsonschema:"Exact target element reference from the page snapshot, or a unique element selector"`
+		Element string `json:"element,omitempty" jsonschema:"Human-readable element description used to obtain permission to interact with the element"`
+	}
+	snapshotInput struct {
+		Target string `json:"target,omitempty" jsonschema:"Exact target element reference from the page snapshot, or a unique element selector: a snapshot of that element alone"`
 	}
 	typeInput struct {
 		element
-		Text   string `json:"text" jsonschema:"The text the field holds afterwards."`
-		Submit bool   `json:"submit,omitempty" jsonschema:"Press Enter afterwards."`
+		Text   string `json:"text" jsonschema:"Text to type into the element"`
+		Submit bool   `json:"submit,omitempty" jsonschema:"Whether to submit entered text (press Enter after)"`
 	}
 	selectInput struct {
 		element
-		Value string `json:"value" jsonschema:"The option to choose, by its label or its value."`
+		Values []string `json:"values" jsonschema:"The option to select, by its label or its value: one, as this browser selects one option"`
 	}
 	keyInput struct {
-		Key string `json:"key" jsonschema:"One character, or a key by its KeyboardEvent.key name: Enter, Tab, Escape, Backspace, Delete, Insert, Home, End, PageUp, PageDown, ArrowLeft, ArrowRight, ArrowUp or ArrowDown."`
+		Key string `json:"key" jsonschema:"Name of the key to press or a character to generate: one character, or a key by its KeyboardEvent.key name: Enter, Tab, Escape, Backspace, Delete, Insert, Home, End, PageUp, PageDown, ArrowLeft, ArrowRight, ArrowUp or ArrowDown."`
 	}
 	waitInput struct {
-		Text    string `json:"text,omitempty" jsonschema:"Text the page must show before the wait ends. Without it the wait ends when the page has nothing left to do."`
-		Seconds int    `json:"seconds,omitempty" jsonschema:"The longest to wait: 10 when omitted, 60 at most."`
+		Text     string  `json:"text,omitempty" jsonschema:"The text to wait for"`
+		TextGone string  `json:"textGone,omitempty" jsonschema:"The text to wait for to disappear"`
+		Time     float64 `json:"time,omitempty" jsonschema:"The longest to wait, in seconds: 10 when omitted, 60 at most. Without text or textGone the wait ends sooner when the page has nothing left to do."`
 	}
 	evaluateInput struct {
-		Expression string `json:"expression" jsonschema:"JavaScript evaluated in the page."`
+		Function string `json:"function" jsonschema:"() => { /* code */ }, or an expression"`
 	}
-	noInput struct{}
+	screenshotInput struct {
+		Scale string `json:"scale,omitempty" jsonschema:"Accepted as Playwright's; this browser captures CSS pixels"`
+	}
 )
 
 // Server is the browser's tools as an MCP server, for the caller to connect or run.
@@ -102,42 +109,56 @@ func (b *Browser) Server() *mcp.Server {
 	const after = " It answers once the page's requests and ready scripts have run, with the page's new snapshot."
 	// A host that asks a person before an agent's call need not ask for one that only reads the page.
 	reads := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	mcp.AddTool(server, &mcp.Tool{Name: "navigate", Description: "Open an address in the tab." + after + " A snapshot is the page's accessibility tree, each element with a ref the other tools take, and after it the errors the page logged and the hosts it asked for that this browser may not reach."},
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_navigate", Description: "Navigate to a URL." + after + " A snapshot is the page's accessibility tree, each element with a ref the other tools take, and after it the errors the page logged and the hosts it asked for that this browser may not reach."},
 		tool(b, func(ctx context.Context, in navigateInput) (string, error) {
 			return b.then(ctx, b.navigate(ctx, in.URL))
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "snapshot", Annotations: reads, Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
-		tool(b, func(ctx context.Context, in element) (string, error) {
-			if in == (element{}) {
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_snapshot", Annotations: reads, Description: fmt.Sprintf("Return a snapshot of the page as it is now, or of one element of it. A snapshot holds at most %d elements and says when it stops short: an element's own snapshot shows what it holds.", maxNodes)},
+		tool(b, func(ctx context.Context, in snapshotInput) (string, error) {
+			if in.Target == "" {
 				return b.snapshot(ctx, nil)
 			}
-			root, err := b.node(ctx, in)
+			root, err := b.node(ctx, element{Target: in.Target})
 			if err != nil {
 				return "", err
 			}
 			return b.snapshot(ctx, &root)
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "click", Description: "Click an element." + after},
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_click", Description: "Click an element." + after},
 		tool(b, func(ctx context.Context, in element) (string, error) { return b.then(ctx, b.click(ctx, in)) }))
-	mcp.AddTool(server, &mcp.Tool{Name: "type", Description: "Replace the text of a text field." + after},
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_type", Description: "Replace the text of a text field." + after},
 		tool(b, func(ctx context.Context, in typeInput) (string, error) { return b.then(ctx, b.typeText(ctx, in)) }))
-	mcp.AddTool(server, &mcp.Tool{Name: "select_option", Description: "Choose an option of a select." + after},
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_select_option", Description: "Select an option in a dropdown." + after},
 		tool(b, func(ctx context.Context, in selectInput) (string, error) { return b.then(ctx, b.selectOption(ctx, in)) }))
-	mcp.AddTool(server, &mcp.Tool{Name: "press_key", Description: "Press a key on the focused element." + after},
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_press_key", Description: "Press a key on the focused element." + after},
 		tool(b, func(ctx context.Context, in keyInput) (string, error) { return b.then(ctx, b.pressKey(ctx, in.Key)) }))
-	mcp.AddTool(server, &mcp.Tool{Name: "wait_for", Description: "Wait for content that arrives late, such as data a page loads some seconds after it opens, and return the page's new snapshot. The other tools wait about two seconds for a page's timers."},
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_wait_for", Description: "Wait for content that arrives late, such as data a page loads some seconds after it opens, and return the page's new snapshot. The other tools wait about two seconds for a page's timers."},
 		tool(b, func(ctx context.Context, in waitInput) (string, error) {
 			if err := b.waitFor(ctx, in); err != nil {
 				return "", err
 			}
 			return b.snapshot(ctx, nil)
 		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "evaluate", Description: "Evaluate JavaScript in the page and return its value: a string as it is, anything else as JSON, a Promise's once it resolves. The page's HTML is document.documentElement.outerHTML."},
-		tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
-			return b.session.Evaluate(ctx, b.tab, in.Expression)
-		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "screenshot", Annotations: reads, Description: fmt.Sprintf("Capture the tab's %d by %d viewport as a PNG image.", width, height)},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_evaluate", Description: "Evaluate JavaScript on the page: a function, called with no argument, or an expression. Its value, a Promise's once it resolves, is the answer as JSON and as structured content. The page's HTML is document.documentElement.outerHTML."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in evaluateInput) (*mcp.CallToolResult, any, error) {
+			var value any
+			res, _, err := tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
+				text, err := b.session.Evaluate(ctx, b.tab, `(async () => { const f = (`+in.Function+`
+); return JSON.stringify(typeof f === "function" ? await f() : await f) ?? "null" })()`)
+				if err != nil {
+					return "", err
+				}
+				return text, json.Unmarshal([]byte(text), &value)
+			})(ctx, req, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			// MCP's structured content is an object, so a value is wrapped as {"result": value}.
+			res.StructuredContent = map[string]any{"result": value}
+			return res, nil, nil
+		})
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_take_screenshot", Annotations: reads, Description: fmt.Sprintf("Take a screenshot of the tab's %d by %d viewport as a PNG image. Use browser_snapshot for actions.", width, height)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ screenshotInput) (*mcp.CallToolResult, any, error) {
 			ctx, err := b.held(ctx)
 			if err != nil {
 				return nil, nil, err
@@ -155,7 +176,7 @@ func (b *Browser) Server() *mcp.Server {
 	return server
 }
 
-var errNoPage = errors.New("no page is open: call navigate first")
+var errNoPage = errors.New("no page is open: call browser_navigate first")
 
 // held takes the tab for one call, which unlocks it. The engine does not run again after a call of it is cut
 // short, so a call that has the tab runs on the context returned, which outlives its caller's cancellation; a call
@@ -225,7 +246,7 @@ func (b *Browser) then(ctx context.Context, err error) (string, error) {
 	}
 	page, err := b.snapshot(ctx, nil)
 	if err == nil && busy {
-		page += "(The page was still working when this snapshot was taken. wait_for lets it go on.)\n"
+		page += "(The page was still working when this snapshot was taken. browser_wait_for lets it go on.)\n"
 	}
 	return page, err
 }
@@ -270,31 +291,25 @@ func (b *Browser) navigate(ctx context.Context, address string) error {
 
 // node is the element in names: by its ref, one of the page's snapshots', or by its selector, the first the page
 // has now.
+// node is the element target names: a ref of the page's snapshots, or else the first match of a CSS selector.
 func (b *Browser) node(ctx context.Context, in element) (browser.NodeHandle, error) {
-	switch {
-	case in.Ref != "" && in.Selector == "":
-		handle, ok := b.refs[in.Ref]
-		if !ok {
-			return handle, fmt.Errorf("no element %q in the page's snapshots: take a new snapshot", in.Ref)
-		}
+	if handle, ok := b.refs[in.Target]; ok {
 		return handle, nil
-	case in.Selector != "" && in.Ref == "":
-		found, err := browser.Unwrap(b.tab.QuerySelector(ctx, nil, in.Selector))
-		if err != nil {
-			return browser.NodeHandle{}, err
-		}
-		if found == nil {
-			return browser.NodeHandle{}, fmt.Errorf("no element matches %q", in.Selector)
-		}
-		return *found, nil
 	}
-	return browser.NodeHandle{}, errors.New("name the element by its ref or by a selector, one of the two")
+	found, err := browser.Unwrap(b.tab.QuerySelector(ctx, nil, in.Target))
+	if err != nil {
+		return browser.NodeHandle{}, fmt.Errorf("%q is no ref of the page's snapshots and no selector: take a new browser_snapshot (%w)", in.Target, err)
+	}
+	if found == nil {
+		return browser.NodeHandle{}, fmt.Errorf("no element is %q: take a new browser_snapshot", in.Target)
+	}
+	return *found, nil
 }
 
 // fresh tells the caller what to do about an element that has gone since the snapshot.
 func fresh(err error) error {
 	if gone := (browser.DomError{}); errors.As(err, &gone) && gone.Case != browser.DomErrorCaseFailed {
-		return fmt.Errorf("%w: the page changed, take a new snapshot", err)
+		return fmt.Errorf("%w: the page changed, take a new browser_snapshot", err)
 	}
 	return err
 }
@@ -312,7 +327,7 @@ func (b *Browser) click(ctx context.Context, in element) error {
 		return fresh(err)
 	}
 	if box == nil {
-		return fmt.Errorf("element %q is not displayed", in.Ref+in.Selector)
+		return fmt.Errorf("element %q is not displayed", in.Target)
 	}
 	at := browser.PointerEvent{X: box.X + box.Width/2, Y: box.Y + box.Height/2}
 	return b.input(ctx, browser.InputEventPointerMove(at), browser.InputEventPointerDown(at), browser.InputEventPointerUp(at))
@@ -352,7 +367,10 @@ func (b *Browser) typeText(ctx context.Context, in typeInput) error {
 
 func (b *Browser) selectOption(ctx context.Context, in selectInput) error {
 	// The engine shows no list of a select's options to click in, so the option is chosen as a script chooses one.
-	value, _ := json.Marshal(in.Value)
+	if len(in.Values) != 1 {
+		return errors.New("give one value: this browser selects one option")
+	}
+	value, _ := json.Marshal(in.Values[0])
 	chosen, err := b.focused(ctx, in.element, `e => {
 		const option = [...(e && e.options || [])].find(o => o.label === `+string(value)+` || o.value === `+string(value)+`)
 		if (!option) return false
@@ -362,7 +380,7 @@ func (b *Browser) selectOption(ctx context.Context, in selectInput) error {
 		return true
 	}`)
 	if err == nil && chosen != "true" {
-		err = fmt.Errorf("element %q has no option %q", in.Ref+in.Selector, in.Value)
+		err = fmt.Errorf("element %q has no option %q", in.Target, in.Values[0])
 	}
 	return err
 }
@@ -375,35 +393,37 @@ func (b *Browser) pressKey(ctx context.Context, name string) error {
 	return b.input(ctx, browser.InputEventKeyDown(key), browser.InputEventKeyUp(key))
 }
 
-// waitFor advances the page until it shows in.Text, or, without one, until it has nothing left to do.
+// waitFor advances the page until it shows in.Text and no longer shows in.TextGone, or, without either, until it
+// has nothing left to do.
 func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
-	seconds := min(in.Seconds, 60)
-	if seconds <= 0 {
-		seconds = 10
+	limit := time.Duration(min(in.Time, 60) * float64(time.Second))
+	if limit <= 0 {
+		limit = 10 * time.Second
 	}
-	until := time.Now().Add(time.Duration(seconds) * time.Second)
+	until := time.Now().Add(limit)
+	text := in.Text != "" || in.TextGone != ""
 	for {
 		idle, err := b.session.WaitFor(ctx, b.tab, 250*time.Millisecond)
 		if err != nil && !errors.Is(err, tinybrowser.ErrBusy) {
 			return err
 		}
-		if in.Text != "" {
+		if text {
 			shown, err := browser.Unwrap(b.tab.Text(ctx))
 			if err != nil {
 				return err
 			}
-			if strings.Contains(shown, in.Text) {
+			if strings.Contains(shown, in.Text) && (in.TextGone == "" || !strings.Contains(shown, in.TextGone)) {
 				return nil
 			}
 		}
 		late := !time.Now().Before(until)
 		switch {
-		case in.Text == "" && (idle || late):
+		case !text && (idle || late):
 			return nil
 		case idle:
-			return fmt.Errorf("the page does not show %q and has nothing left to do", in.Text)
+			return errors.New("the page does not show what was waited for and has nothing left to do")
 		case late:
-			return fmt.Errorf("the page did not show %q within %d seconds", in.Text, seconds)
+			return fmt.Errorf("the page did not show what was waited for within %v", limit)
 		}
 	}
 }
