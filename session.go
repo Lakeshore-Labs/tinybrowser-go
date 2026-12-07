@@ -52,6 +52,8 @@ func (c Client) Open(ctx context.Context, hosts ...string) (*Session, error) {
 
 // SetPromptHandler sets the synchronous handler for alert, confirm, and prompt.
 // A nil handler dismisses dialogs. The handler must not reenter the session.
+// It runs within an engine turn, whose context a caller's end does not cancel,
+// so it bounds its own wait.
 func (s *Session) SetPromptHandler(handler func(context.Context, uint64, browser.PromptKind, string, *string) (browser.PromptOutcome, error)) {
 	s.host.prompt = handler
 }

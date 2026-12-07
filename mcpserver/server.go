@@ -454,15 +454,21 @@ func (b *Browser) waitFor(ctx, caller context.Context, in waitInput) error {
 		limit = time.Duration(min(*in.Time, 60) * float64(time.Second))
 	}
 	until := time.Now().Add(limit)
+	// The session checks the wait's end, its deadline or its caller's, between the engine's turns and finishes a
+	// turn begun.
+	waiting, stop := context.WithDeadline(caller, until)
+	defer stop()
 	text := in.Text != "" || in.TextGone != ""
 	for {
-		// The session checks caller between the engine's turns and finishes a turn begun.
-		idle, err := b.session.WaitFor(caller, b.tab, min(250*time.Millisecond, max(time.Until(until), 0)))
-		if err != nil && !errors.Is(err, tinybrowser.ErrBusy) {
+		idle, err := b.session.WaitFor(waiting, b.tab, min(250*time.Millisecond, max(time.Until(until), 0)))
+		switch {
+		case caller.Err() != nil:
+			return caller.Err()
+		case err != nil && !errors.Is(err, tinybrowser.ErrBusy) && !errors.Is(err, context.DeadlineExceeded):
 			return err
 		}
 		late := !time.Now().Before(until)
-		if text && !late {
+		if text {
 			shown, err := browser.Unwrap(b.tab.Text(ctx))
 			if err != nil {
 				return err

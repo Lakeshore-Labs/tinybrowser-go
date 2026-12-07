@@ -407,6 +407,11 @@ func TestACancelledWaitOnABusyPageReleasesTheTab(t *testing.T) {
 	if _, res := call(t, cs, "browser_evaluate", map[string]any{"function": "1"}); res.IsError || time.Since(began) > 10*time.Second {
 		t.Errorf("a call after a cancelled wait on a busy page came after %s, error %v", time.Since(began), res.IsError)
 	}
+	// Its own deadline ends it as well.
+	began = time.Now()
+	if _, res := call(t, cs, "browser_wait_for", map[string]any{"time": 1}); res.IsError || time.Since(began) > 10*time.Second {
+		t.Errorf("a wait of a second on a busy page took %s, error %v", time.Since(began), res.IsError)
+	}
 }
 
 // CloseIdle keeps a tab used within the time given, and closes one that was not.
@@ -435,6 +440,9 @@ func TestWaitForTimeAndForEitherText(t *testing.T) {
 	began := time.Now()
 	if _, res := call(t, cs, "browser_wait_for", map[string]any{"time": 2}); res.IsError || time.Since(began) < 2*time.Second {
 		t.Errorf("a wait of two seconds on an idle page: %s, error %v", time.Since(began), res.IsError)
+	}
+	if _, res := call(t, cs, "browser_wait_for", map[string]any{"text": "About the shop", "time": 0}); res.IsError {
+		t.Error("a wait of no time for text already shown failed")
 	}
 	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/late"})
 	if page, res := call(t, cs, "browser_wait_for", map[string]any{"text": "Sold out", "textGone": "counting"}); res.IsError || !strings.Contains(page, "Twelve left") {
