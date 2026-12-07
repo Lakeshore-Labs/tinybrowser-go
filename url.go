@@ -41,8 +41,10 @@ func (c Client) RenderURL(ctx context.Context, address string, width, height uin
 	return c.render(ctx, "", address, width, height, append([]string{page.Hostname()}, assetHosts...))
 }
 
+// webURL is whether u is an address a page may be fetched from. "*" is no hostname: as a permitted host it means
+// every host, which an address must not grant itself.
 func webURL(u *url.URL) bool {
-	return u != nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil
+	return u != nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.Hostname() != "*" && u.User == nil
 }
 
 func (f *pageFetch) exchange(ctx context.Context, data browser.FetchRequest) witgo.Result[browser.FetchResponse, browser.FetchError] {

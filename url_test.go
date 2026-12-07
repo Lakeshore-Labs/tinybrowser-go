@@ -121,3 +121,18 @@ func TestWaitCompletesOnlyTheRequestedTabsNetworkWork(t *testing.T) {
 		t.Fatalf("request order = %v", paths)
 	}
 }
+
+type countingTransport struct{ calls int }
+
+func (c *countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	c.calls++
+	return nil, io.EOF
+}
+
+// An address cannot grant itself every host: its hostname "*" is no hostname.
+func TestRenderURLRefusesAStarHostname(t *testing.T) {
+	transport := &countingTransport{}
+	if _, err := (Client{Transport: transport}).RenderURL(context.Background(), "http://*/", 64, 64); err == nil || transport.calls != 0 {
+		t.Errorf("RenderURL(http://*/): %v, %d requests", err, transport.calls)
+	}
+}
