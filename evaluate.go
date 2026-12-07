@@ -31,6 +31,8 @@ func (s *Session) Evaluate(ctx context.Context, tab browser.Tab, source string) 
 	switch {
 	case value.Type == "string" && json.Unmarshal(value.Value, &text) == nil:
 		return text, nil
+	case value.UnserializableValue != "":
+		return value.UnserializableValue, nil
 	case len(value.Value) > 0:
 		var compact bytes.Buffer
 		if err := json.Compact(&compact, value.Value); err != nil {
@@ -43,8 +45,9 @@ func (s *Session) Evaluate(ctx context.Context, tab browser.Tab, source string) 
 	return value.Type, nil
 }
 
-// EvaluateJSON is Evaluate's value as the DevTools protocol gives it, JSON: null for undefined, and the
-// description as a string for a value JSON cannot hold, such as a function.
+// EvaluateJSON is Evaluate's value as the DevTools protocol gives it, JSON: null for undefined, and as a string a
+// number JSON cannot spell (NaN, Infinity, a BigInt) or the description of a value JSON cannot hold,
+// such as a function.
 func (s *Session) EvaluateJSON(ctx context.Context, tab browser.Tab, source string) (json.RawMessage, error) {
 	value, err := s.evaluate(ctx, tab, source)
 	switch {
@@ -52,6 +55,8 @@ func (s *Session) EvaluateJSON(ctx context.Context, tab browser.Tab, source stri
 		return nil, err
 	case len(value.Value) > 0:
 		return value.Value, nil
+	case value.UnserializableValue != "":
+		return json.Marshal(value.UnserializableValue)
 	case value.Description != "":
 		return json.Marshal(value.Description)
 	}
@@ -60,8 +65,8 @@ func (s *Session) EvaluateJSON(ctx context.Context, tab browser.Tab, source stri
 
 // remoteObject is the DevTools protocol's Runtime.RemoteObject, as far as Evaluate reads it.
 type remoteObject struct {
-	Type, Description string
-	Value             json.RawMessage
+	Type, Description, UnserializableValue string
+	Value                                  json.RawMessage
 }
 
 func (s *Session) evaluate(ctx context.Context, tab browser.Tab, source string) (remoteObject, error) {

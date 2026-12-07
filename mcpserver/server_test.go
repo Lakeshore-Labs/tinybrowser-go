@@ -371,6 +371,11 @@ func TestEvaluateAnswersWithStructuredContent(t *testing.T) {
 	if value, res := call(t, cs, "browser_evaluate", map[string]any{"function": "(console.error('noted'), f())"}); res.IsError || value != "7" {
 		t.Errorf("the page's f, logging: %q, error %v", value, res.IsError)
 	}
+	for function, want := range map[string]string{"document.title;": `"Orders"`, "() => document.title;": `"Orders"`, "NaN": `"NaN"`, "() => 42n": `"42"`} {
+		if value, res := call(t, cs, "browser_evaluate", map[string]any{"function": function}); res.IsError || value != want {
+			t.Errorf("browser_evaluate(%s): %q, error %v, want %s", function, value, res.IsError, want)
+		}
+	}
 	if page, _ := call(t, cs, "browser_snapshot", nil); !strings.Contains(page, "noted") {
 		t.Errorf("the next snapshot lacks what the page logged:\n%s", page)
 	}

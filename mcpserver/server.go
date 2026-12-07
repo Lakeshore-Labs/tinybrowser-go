@@ -63,7 +63,12 @@ func (b *Browser) Close(ctx context.Context) error {
 // CloseIdle is Close, if no call has used the tab for idle: a host that releases an unused engine calls it from
 // time to time, and a call under way or just made keeps the tab.
 func (b *Browser) CloseIdle(ctx context.Context, idle time.Duration) error {
-	b.mu.Lock()
+	switch {
+	case idle == 0:
+		b.mu.Lock()
+	case !b.mu.TryLock(): // a call has the tab, so it is in use
+		return nil
+	}
 	defer b.mu.Unlock()
 	if b.session == nil || time.Since(b.used) < idle {
 		return nil
@@ -171,7 +176,9 @@ func (b *Browser) Server() *mcp.Server {
 				return nil, nil, errNoPage
 			}
 			// The caller's code is an argument, not in any binding's scope, so it sees the page's own names.
-			value, err := b.session.EvaluateJSON(ctx, b.tab, `(v => typeof v === "function" ? v() : v)((`+in.Function+`
+			// A trailing semicolon ends a statement, not the argument it is put in.
+			source := strings.TrimRight(strings.TrimSpace(in.Function), ";")
+			value, err := b.session.EvaluateJSON(ctx, b.tab, `(v => typeof v === "function" ? v() : v)((`+source+`
 ))`)
 			if err != nil {
 				return nil, nil, b.failed(ctx, err)
