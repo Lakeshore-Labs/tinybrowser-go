@@ -23,45 +23,84 @@ const evaluateWait = 40 * time.Second
 // Policy does not apply to it. [browser.Tab.Eval] answers at once, with the value coerced to a string and a
 // promise as "[object Promise]".
 func (s *Session) Evaluate(ctx context.Context, tab browser.Tab, source string) (string, error) {
+	value, err := s.evaluate(ctx, tab, source)
+	if err != nil {
+		return "", err
+	}
+	var text string
+	switch {
+	case value.Type == "string" && json.Unmarshal(value.Value, &text) == nil:
+		return text, nil
+	case len(value.Value) > 0:
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, value.Value); err != nil {
+			return "", err
+		}
+		return compact.String(), nil
+	case value.Description != "":
+		return value.Description, nil
+	}
+	return value.Type, nil
+}
+
+// EvaluateJSON is Evaluate's value as the DevTools protocol gives it, JSON: null for undefined, and the
+// description as a string for a value JSON cannot hold, such as a function.
+func (s *Session) EvaluateJSON(ctx context.Context, tab browser.Tab, source string) (json.RawMessage, error) {
+	value, err := s.evaluate(ctx, tab, source)
+	switch {
+	case err != nil:
+		return nil, err
+	case len(value.Value) > 0:
+		return value.Value, nil
+	case value.Description != "":
+		return json.Marshal(value.Description)
+	}
+	return json.RawMessage("null"), nil
+}
+
+// remoteObject is the DevTools protocol's Runtime.RemoteObject, as far as Evaluate reads it.
+type remoteObject struct {
+	Type, Description string
+	Value             json.RawMessage
+}
+
+func (s *Session) evaluate(ctx context.Context, tab browser.Tab, source string) (remoteObject, error) {
 	if !s.Owns(tab) {
-		return "", errors.New("TinyBrowser: tab belongs to a different session")
+		return remoteObject{}, errors.New("TinyBrowser: tab belongs to a different session")
 	}
 	target, err := tab.Owner(ctx)
 	if err != nil {
-		return "", err
+		return remoteObject{}, err
 	}
 	devtools, err := browser.Unwrap(s.NewCdpSession(ctx, &target))
 	if err != nil {
-		return "", err
+		return remoteObject{}, err
 	}
 	defer devtools.Drop(context.WithoutCancel(ctx))
 	call, _ := json.Marshal(map[string]any{"id": 1, "method": "Runtime.evaluate", "params": map[string]any{
 		"expression": source, "awaitPromise": true, "returnByValue": true,
 	}})
 	if _, err := browser.Unwrap(devtools.HandleMessage(ctx, string(call))); err != nil {
-		return "", err
+		return remoteObject{}, err
 	}
 	until := time.Now().Add(evaluateWait)
 	for {
 		if _, err := s.WaitFor(ctx, tab, 100*time.Millisecond); err != nil {
-			return "", err
+			return remoteObject{}, err
 		}
 		if _, err := devtools.Step(ctx); err != nil {
-			return "", err
+			return remoteObject{}, err
 		}
 		messages, err := devtools.TakeOutbound(ctx)
 		if err != nil {
-			return "", err
+			return remoteObject{}, err
 		}
 		for _, message := range messages {
 			var reply struct {
 				ID     int
 				Error  *struct{ Message string }
 				Result struct {
-					Result struct {
-						Type, Description string
-						Value             json.RawMessage
-					}
+					Result           remoteObject
 					ExceptionDetails *struct{ Text string }
 				}
 			}
@@ -70,31 +109,17 @@ func (s *Session) Evaluate(ctx context.Context, tab browser.Tab, source string) 
 				continue
 			}
 			if reply.Error != nil {
-				return "", errors.New("TinyBrowser: " + reply.Error.Message)
+				return remoteObject{}, errors.New("TinyBrowser: " + reply.Error.Message)
 			}
 			if thrown := reply.Result.ExceptionDetails; thrown != nil {
 				// The message, without the stack the engine puts after it.
 				message, _, _ := strings.Cut(thrown.Text, " |")
-				return "", errors.New(strings.TrimSpace(message))
+				return remoteObject{}, errors.New(strings.TrimSpace(message))
 			}
-			value := reply.Result.Result
-			var text string
-			switch {
-			case value.Type == "string" && json.Unmarshal(value.Value, &text) == nil:
-				return text, nil
-			case len(value.Value) > 0:
-				var compact bytes.Buffer
-				if err := json.Compact(&compact, value.Value); err != nil {
-					return "", err
-				}
-				return compact.String(), nil
-			case value.Description != "":
-				return value.Description, nil
-			}
-			return value.Type, nil
+			return reply.Result.Result, nil
 		}
 		if !time.Now().Before(until) {
-			return "", fmt.Errorf("TinyBrowser: no answer to the evaluation within %s", evaluateWait)
+			return remoteObject{}, fmt.Errorf("TinyBrowser: no answer to the evaluation within %s", evaluateWait)
 		}
 	}
 }

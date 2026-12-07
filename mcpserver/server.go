@@ -45,6 +45,7 @@ type Browser struct {
 	tab     browser.Tab
 	refs    map[string]browser.NodeHandle // the elements of the snapshots of the page
 	logged  []string                      // the page's errors not yet told
+	used    time.Time                     // when the last call took the tab
 }
 
 // New is a browser that reaches only hosts, through client's transport, as [tinybrowser.Client.Open] describes.
@@ -55,9 +56,15 @@ func New(client tinybrowser.Client, hosts ...string) *Browser {
 
 // Close releases the engine and the page. A later navigation starts a fresh one.
 func (b *Browser) Close(ctx context.Context) error {
+	return b.CloseIdle(ctx, 0)
+}
+
+// CloseIdle is Close, if no call has taken the tab for idle: a host that releases an unused engine calls it from
+// time to time, and a call under way or just made keeps the tab.
+func (b *Browser) CloseIdle(ctx context.Context, idle time.Duration) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.session == nil {
+	if b.session == nil || time.Since(b.used) < idle {
 		return nil
 	}
 	session := b.session
@@ -133,35 +140,43 @@ func (b *Browser) Server() *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "browser_press_key", Description: "Press a key on the focused element." + after},
 		tool(b, func(ctx context.Context, in keyInput) (string, error) { return b.then(ctx, b.pressKey(ctx, in.Key)) }))
 	mcp.AddTool(server, &mcp.Tool{Name: "browser_wait_for", Description: "Wait for content that arrives late, such as data a page loads some seconds after it opens, and return the page's new snapshot. The other tools wait about two seconds for a page's timers."},
-		tool(b, func(ctx context.Context, in waitInput) (string, error) {
-			if err := b.waitFor(ctx, in); err != nil {
-				return "", err
-			}
-			return b.snapshot(ctx, nil)
-		}))
-	mcp.AddTool(server, &mcp.Tool{Name: "browser_evaluate", Description: "Evaluate JavaScript on the page: a function, called with no argument, or an expression. Its value, a Promise's once it resolves, is the answer as JSON and as structured content. The page's HTML is document.documentElement.outerHTML."},
-		func(ctx context.Context, req *mcp.CallToolRequest, in evaluateInput) (*mcp.CallToolResult, any, error) {
-			var value json.RawMessage
-			res, _, err := tool(b, func(ctx context.Context, in evaluateInput) (string, error) {
-				// The caller's code is an argument, not in any binding's scope, so it sees the page's own names.
-				text, err := b.session.Evaluate(ctx, b.tab, `(async v => JSON.stringify(await (typeof v === "function" ? v() : v)) ?? "null")((`+in.Function+`
-))`)
-				if err != nil {
-					return "", err
-				}
-				// The value as JSON.stringify spelled it, so the text and the structured content are the same JSON.
-				value = json.RawMessage(text)
-				if !json.Valid(value) {
-					return "", fmt.Errorf("the value is not JSON: %s", text)
-				}
-				return text, nil
-			})(ctx, req, in)
+		func(caller context.Context, _ *mcp.CallToolRequest, in waitInput) (*mcp.CallToolResult, any, error) {
+			ctx, err := b.held(caller)
 			if err != nil {
 				return nil, nil, err
 			}
+			defer b.mu.Unlock()
+			if b.session == nil {
+				return nil, nil, errNoPage
+			}
+			if err := b.waitFor(ctx, caller, in); err != nil {
+				return nil, nil, b.failed(ctx, err)
+			}
+			page, err := b.snapshot(ctx, nil)
+			if err != nil {
+				return nil, nil, b.failed(ctx, err)
+			}
+			return b.report(ctx, page), nil, nil
+		})
+	mcp.AddTool(server, &mcp.Tool{Name: "browser_evaluate", Description: "Evaluate JavaScript on the page: a function, called with no argument, or an expression. Its value, a Promise's once it resolves, is the answer as JSON and as structured content. The page's HTML is document.documentElement.outerHTML."},
+		// The answer is the value alone: what the page logged waits for the next snapshot, as for a screenshot.
+		func(ctx context.Context, _ *mcp.CallToolRequest, in evaluateInput) (*mcp.CallToolResult, any, error) {
+			ctx, err := b.held(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			defer b.mu.Unlock()
+			if b.session == nil {
+				return nil, nil, errNoPage
+			}
+			// The caller's code is an argument, not in any binding's scope, so it sees the page's own names.
+			value, err := b.session.EvaluateJSON(ctx, b.tab, `(v => typeof v === "function" ? v() : v)((`+in.Function+`
+))`)
+			if err != nil {
+				return nil, nil, b.failed(ctx, err)
+			}
 			// MCP's structured content is an object, so a value is wrapped as {"result": value}.
-			res.StructuredContent = map[string]any{"result": value}
-			return res, nil, nil
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(value)}}, StructuredContent: map[string]any{"result": value}}, nil, nil
 		})
 	mcp.AddTool(server, &mcp.Tool{Name: "browser_take_screenshot", Annotations: reads, Description: fmt.Sprintf("Take a screenshot of the tab's %d by %d viewport as a PNG image. Use browser_snapshot for actions.", width, height)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ screenshotInput) (*mcp.CallToolResult, any, error) {
@@ -193,11 +208,11 @@ func (b *Browser) held(ctx context.Context) (context.Context, error) {
 		b.mu.Unlock()
 		return nil, err
 	}
+	b.used = time.Now()
 	return context.WithoutCancel(ctx), nil
 }
 
-// tool is a tool whose answer is the text do returns and, in a second content item, the errors the page has logged
-// since the last answer.
+// tool is a tool whose answer is the text do returns, reported.
 func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.ToolHandlerFor[In, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		ctx, err := b.held(ctx)
@@ -212,17 +227,22 @@ func tool[In any](b *Browser, do func(context.Context, In) (string, error)) mcp.
 		if err != nil {
 			return nil, nil, b.failed(ctx, err)
 		}
-		b.drain(ctx)
-		if refused := b.session.Refused(); len(refused) > 0 {
-			b.logged = append(b.logged, "Not loaded: the page asked for hosts this browser may not reach: "+strings.Join(refused, ", "))
-		}
-		content := []mcp.Content{&mcp.TextContent{Text: text}}
-		if len(b.logged) > 0 {
-			content = append(content, &mcp.TextContent{Text: strings.Join(b.logged, "\n")})
-			b.logged = nil
-		}
-		return &mcp.CallToolResult{Content: content}, nil, nil
+		return b.report(ctx, text), nil, nil
 	}
+}
+
+// report is text and, in a second content item, the errors the page has logged since the last report.
+func (b *Browser) report(ctx context.Context, text string) *mcp.CallToolResult {
+	b.drain(ctx)
+	if refused := b.session.Refused(); len(refused) > 0 {
+		b.logged = append(b.logged, "Not loaded: the page asked for hosts this browser may not reach: "+strings.Join(refused, ", "))
+	}
+	content := []mcp.Content{&mcp.TextContent{Text: text}}
+	if len(b.logged) > 0 {
+		content = append(content, &mcp.TextContent{Text: strings.Join(b.logged, "\n")})
+		b.logged = nil
+	}
+	return &mcp.CallToolResult{Content: content}
 }
 
 // failed is a tool's error as the caller is told it. A page that crashes the engine leaves it refusing every
@@ -405,8 +425,8 @@ func (b *Browser) pressKey(ctx context.Context, name string) error {
 
 // waitFor advances the page as Playwright MCP's wait does: until it shows in.Text or no longer shows in.TextGone,
 // whichever comes first, within in.Time; for in.Time alone, for that long; without any, until it has nothing left
-// to do.
-func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
+// to do. The engine runs on ctx, which outlives the call; caller's end stops a wait between engine turns.
+func (b *Browser) waitFor(ctx, caller context.Context, in waitInput) error {
 	if in.Time < 0 {
 		return errors.New("time is a number of seconds, not negative")
 	}
@@ -439,8 +459,8 @@ func (b *Browser) waitFor(ctx context.Context, in waitInput) error {
 		case !text && idle:
 			// A page with nothing to do is waited on for the time asked, as Playwright's wait for time is.
 			select {
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-caller.Done():
+				return caller.Err()
 			case <-time.After(time.Until(until)):
 			}
 		case idle:

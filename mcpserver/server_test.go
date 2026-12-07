@@ -366,11 +366,45 @@ func TestEvaluateAnswersWithStructuredContent(t *testing.T) {
 	if got, _ := json.Marshal(res.StructuredContent); string(got) != `{"result":["Newest","Oldest"]}` {
 		t.Errorf("structured content: %s", got)
 	}
-	// The page's own names are its own, and what it logs is not in the value's text.
+	// The page's own names are its own, and what it logs waits for the next snapshot.
 	call(t, cs, "browser_evaluate", map[string]any{"function": "window.f = () => 7"})
-	_, res = call(t, cs, "browser_evaluate", map[string]any{"function": "(console.error('noted'), f())"})
-	if value := res.Content[0].(*mcp.TextContent).Text; res.IsError || value != "7" || len(res.Content) != 2 {
-		t.Errorf("the page's f, logging: %q, %d content items, error %v", value, len(res.Content), res.IsError)
+	if value, res := call(t, cs, "browser_evaluate", map[string]any{"function": "(console.error('noted'), f())"}); res.IsError || value != "7" {
+		t.Errorf("the page's f, logging: %q, error %v", value, res.IsError)
+	}
+	if page, _ := call(t, cs, "browser_snapshot", nil); !strings.Contains(page, "noted") {
+		t.Errorf("the next snapshot lacks what the page logged:\n%s", page)
+	}
+}
+
+// A wait its caller gives up on releases the tab between engine turns.
+func TestACancelledWaitReleasesTheTab(t *testing.T) {
+	cs, _, _ := connect(t)
+	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/about"})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	_, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "browser_wait_for", Arguments: map[string]any{"time": 30}})
+	if _, res := call(t, cs, "browser_snapshot", nil); res.IsError || time.Since(began) > 10*time.Second {
+		t.Errorf("a snapshot after a cancelled wait came after %s, error %v", time.Since(began), res.IsError)
+	}
+}
+
+// CloseIdle keeps a tab used within the time given, and closes one that was not.
+func TestCloseIdleKeepsATabInUse(t *testing.T) {
+	cs, b, _ := connect(t)
+	call(t, cs, "browser_navigate", map[string]any{"url": "http://shop.test/about"})
+	if err := b.CloseIdle(t.Context(), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, res := call(t, cs, "browser_snapshot", nil); res.IsError {
+		t.Fatal("a tab used just now was closed")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if err := b.CloseIdle(t.Context(), 10*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if _, res := call(t, cs, "browser_snapshot", nil); !res.IsError {
+		t.Error("an idle tab was kept")
 	}
 }
 
