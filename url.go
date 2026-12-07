@@ -21,6 +21,9 @@ type Client struct {
 	// Transport performs each permitted HTTP exchange, including asset requests.
 	// A nil Transport uses http.DefaultTransport.
 	Transport http.RoundTripper
+	// AnyHost sends every request to Transport, whatever its host, in place of the permitted hostnames: the
+	// network policy is then Transport's alone.
+	AnyHost bool
 }
 
 // RenderURL captures a trusted URL as a PNG using the default HTTP transport.
@@ -51,7 +54,7 @@ func (f *pageFetch) exchange(ctx context.Context, data browser.FetchRequest) wit
 	if err != nil || !webURL(address) {
 		return failure(browser.FetchErrorConnect)
 	}
-	if !slices.ContainsFunc(f.hosts, func(host string) bool { return strings.EqualFold(host, address.Hostname()) }) {
+	if !f.anyHost && !slices.ContainsFunc(f.hosts, func(host string) bool { return strings.EqualFold(host, address.Hostname()) }) {
 		f.refuse(address.Hostname())
 		return failure(browser.FetchErrorConnect)
 	}

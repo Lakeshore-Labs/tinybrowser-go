@@ -29,11 +29,13 @@ type Session struct {
 // the time and memory of opening one.
 var compiled = wazy.NewCompilationCache()
 
-// Open starts a fresh engine. Without hostnames the session is offline. Each
-// supplied hostname permits HTTP and HTTPS on any port through c.Transport.
+// Open starts a fresh engine. Without hostnames, and without c.AnyHost, the
+// session is offline. Each supplied hostname permits HTTP and HTTPS on any port
+// through c.Transport.
 func (c Client) Open(ctx context.Context, hosts ...string) (*Session, error) {
 	host := &pageFetch{
-		hosts: slices.Clone(hosts),
+		hosts:   slices.Clone(hosts),
+		anyHost: c.AnyHost,
 		client: http.Client{
 			Transport:     c.Transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
